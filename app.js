@@ -68,16 +68,38 @@ function upgrade(k, d) {
 if (mem.draft) for (const k in mem.draft) mem.draft[k] = upgrade(k, mem.draft[k]);
 
 // ── 그림 ──
-const bird = mood => `<svg class="bird ${mood}" viewBox="0 0 200 230" aria-hidden="true">
-<path d="M10 212q90-14 180 0" stroke="#7a4a21" stroke-width="13" stroke-linecap="round" fill="none"/>
-<path d="M84 172l-26 56 24-8 10 10 26-52z" fill="#1d53c9"/><path d="M98 176l-6 54 26-54z" fill="#123a96"/>
-<path d="M58 118c0-46 26-66 52-66s50 26 50 70-24 82-54 82-48-36-48-86z" fill="#e5342b"/>
-<path d="M112 100c26 0 42 14 42 34s-14 58-42 62c-20-10-26-90 0-96z" fill="#ffe27a"/>
-<path d="M92 200v14M122 200v14" stroke="#3b2a20" stroke-width="9" stroke-linecap="round"/>
-<g class="w"><path d="M66 106c26-4 44 14 42 42-2 22-18 38-40 42-18-22-22-62-2-84z" fill="#1d53c9"/><path d="M66 106c14-2 26 2 33 11-10 8-24 11-41 9 2-8 4-14 8-20z" fill="#ffd02e"/></g>
-<g class="h"><path d="M96 14c-8-10-2-16 6-10 2-8 12-6 10 4 8-2 10 6 2 12z" fill="#e5342b"/><circle cx="112" cy="58" r="47" fill="#e5342b"/>
-<path d="M112 34c22-6 42 4 44 24s-16 30-32 26-26-42-12-50z" fill="#fff"/><circle cx="126" cy="54" r="11" fill="#241a4a"/><circle cx="130" cy="50" r="4" fill="#fff"/>
-<path d="M146 48c26-4 40 12 30 38-8-10-18-12-30-12-6-8-6-18 0-26z" fill="#3b2a20"/>${mood === 'idle' ? '' : '<path d="M146 78c10 0 18 4 20 12-10 6-20 0-20-12z" fill="#3b2a20"/>'}</g></svg>`;
+// 삼색 고양이. mood: idle(기본) | listen(귀에 앞발을 대고 듣기) | happy(두 앞발 들고 기뻐하기)
+const cat = mood => {
+  const up = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="13" ry="14" fill="#fff"/><path d="M${x - 4} ${y - 11}v7M${x + 4} ${y - 11}v7" stroke="#d9c7b4" stroke-width="2.5" stroke-linecap="round"/>`;
+  const arm = d => `<path d="${d}" stroke="#fff" stroke-width="25" stroke-linecap="round" fill="none"/>`;
+  const down = x => `<path d="M${x} 160v44" stroke="#fff" stroke-width="25" stroke-linecap="round"/><path d="M${x - 5} 207v7M${x + 4} 207v7" stroke="#d9c7b4" stroke-width="2.5" stroke-linecap="round"/>`;
+  const eyes = mood === 'happy'
+    ? '<path d="M66 84q11-15 22 0M112 84q11-15 22 0" stroke="#241a4a" stroke-width="5.5" stroke-linecap="round" fill="none"/>'
+    : '<ellipse cx="77" cy="81" rx="10" ry="12" fill="#241a4a"/><ellipse cx="123" cy="81" rx="10" ry="12" fill="#241a4a"/><circle cx="81" cy="76" r="4" fill="#fff"/><circle cx="127" cy="76" r="4" fill="#fff"/>';
+  const mouth = mood === 'happy' ? '<path d="M87 102q13 5 26 0c0 12-5 18-13 18s-13-6-13-18z" fill="#8f1712"/><path d="M93 114q7-6 14 0-3 6-7 6t-7-6z" fill="#ff9c92"/>'
+    : mood === 'listen' ? '<ellipse cx="100" cy="108" rx="5" ry="6" fill="#8f1712"/>'
+    : '<path d="M100 99v4q-2 8-12 5M100 103q2 8 12 5" stroke="#241a4a" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>';
+  return `<svg class="cat ${mood}" viewBox="0 0 200 230" aria-hidden="true">
+<path d="M140 204c34 8 50-10 44-32-4-14-20-12-18 0" stroke="var(--fur)" stroke-width="16" stroke-linecap="round" fill="none"/>
+<path d="M60 134c-18 24-24 54-20 86h120c4-32-2-62-20-86z" fill="#fff"/>
+<path d="M140 134c18 24 24 54 20 86h-26c-14-20-14-60 6-86z" fill="#f08a2c"/>
+<path d="M42 196c-3 8-3 16-2 24h36c-4-18-18-28-34-24z" fill="var(--fur)"/>
+<ellipse cx="66" cy="216" rx="22" ry="10" fill="#fff"/><ellipse cx="134" cy="216" rx="22" ry="10" fill="#fff"/>
+${mood === 'happy' ? '' : down(114) + (mood === 'listen' ? '' : down(86))}
+<g ${mood === 'listen' ? 'transform="rotate(-8 100 120)"' : ''}>
+<path d="M48 62L44 10q0-6 6-3l40 26z" fill="var(--fur)"/><path d="M152 62l4-52q0-6-6-3l-40 26z" fill="#f08a2c"/>
+<path d="M55 46l-2-22 20 14z" fill="#ff9c92"/><path d="M145 46l2-22-20 14z" fill="#ffd3b0"/>
+<path d="M100 26c36 0 62 22 62 53s-26 49-62 49-62-18-62-49 26-53 62-53z" fill="#fff"/>
+<path d="M88 27c-28 4-48 22-50 48 16 4 34-4 42-18 5-9 8-20 8-30z" fill="var(--fur)"/>
+<path d="M112 27c28 4 48 22 50 48-16 4-34-4-42-18-5-9-8-20-8-30z" fill="#f08a2c"/>
+<circle cx="60" cy="101" r="8" fill="#ffc4bb"/><circle cx="140" cy="101" r="8" fill="#ffc4bb"/>
+${mood === 'happy' ? '' : '<ellipse cx="77" cy="81" rx="13" ry="15" fill="#fff"/><ellipse cx="123" cy="81" rx="13" ry="15" fill="#fff"/>'}${eyes}
+<path d="M94 93h12q2 0 0 3l-6 5-6-5q-2-3 0-3z" fill="#e5342b"/>${mouth}
+<path d="M46 92l-22-5M46 101l-22 4M154 92l22-5M154 101l22 4" stroke="var(--fur)" stroke-width="3" stroke-linecap="round"/>
+</g>
+<path d="M68 130q32 14 64 0" stroke="#1d53c9" stroke-width="9" stroke-linecap="round" fill="none"/><circle cx="100" cy="143" r="8" fill="#ffd02e" stroke="#241a4a" stroke-width="2.5"/>
+${mood === 'happy' ? arm('M58 158Q34 146 26 128') + up(25, 124) + arm('M142 158Q166 146 174 128') + up(175, 124) : mood === 'listen' ? arm('M64 160Q30 140 34 74') + up(34, 66) : ''}</svg>`;
+};
 const micIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></svg>';
 
 // ── 문장 들려주기 ──
@@ -268,7 +290,7 @@ function draw() {
 function drawHome() {
   const b = (k, c) => `<button id="go-${k}" data-do="kid" data-kid="${k}" style="background:${c}">${esc(kidOf(k).name)}<small>${mem.open[k] ? `이어서 하기 (${mem.open[k].i + 1}번째 카드)` : `카드 ${Math.min(countOf(kidOf(k)), listOf(kidOf(k).text).length || MOST)}장 읽기`}</small></button>`;
   app.innerHTML = `<header><span></span><button class="plain" id="to-parent" data-do="parent">부모님</button></header>
-<main class="home">${bird('idle')}<h1>말해보기 영어 카드</h1><p>영어 문장을 소리 내어 읽어요. 평균 ${PASS}점 이상이면 보상을 받아요.</p>
+<main class="home">${cat('idle')}<h1>말해보기 영어 카드</h1><p>영어 문장을 소리 내어 읽어요. 평균 ${PASS}점 이상이면 보상을 받아요.</p>
 <div class="kids">${b('g1', '#fff')}${b('g6', '#4fcbd6')}</div></main>`;
 }
 const arrow = (d, R) => `<button id="${d < 0 ? 'prev' : 'fwd'}" data-do="card" data-i="${R.i + d}" aria-label="${d < 0 ? '이전' : '다음'} 카드로 이동" ${R.cards[R.i + d] ? '' : 'disabled'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d < 0 ? 'M15 4l-8 8 8 8' : 'M9 4l8 8-8 8'}"/></svg></button>`;
@@ -291,7 +313,7 @@ function drawPlay() {
     : left <= 0 ? nextBtn
     : hear + mic + (tip === 'blocked' || !Rec ? '<button id="hand" class="line" data-do="hand">어른이 채점하기</button>' : '') + (c.tries ? nextBtn : '');
   app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><nav class="dots${R.cards.length > 3 ? ' many' : ''}" aria-label="카드 이동">${arrow(-1, R)}${R.cards.map((x, i) => `<button id="card-${i}" data-do="card" data-i="${i}" aria-label="${i + 1}번째 카드${x.tries ? `, ${x.best}점` : ''}" ${i === R.i ? 'aria-current="true"' : ''}><i class="${x.tries && x.best >= PASS ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i></button>`).join('')}${arrow(1, R)}</nav></header>
-<main class="play"><div class="stage">${bird(mood)}<p class="say" role="status">${esc(say)}</p></div>
+<main class="play"><div class="stage">${cat(mood)}<p class="say" role="status">${esc(say)}</p></div>
 <div class="card">${shown ? `<div class="num">${shown.score}<small>점</small></div>` : ''}<h1 class="en" lang="en">${en}</h1><p class="ko">${esc(c.k)}</p>${!c.tries && !manual && others(R).length ? `<button class="swap" id="swap" data-do="swap" ${on ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h15l-4-4M20 15H5l4 4"/></svg>문장 바꾸기</button>` : ''}
 ${shown && !shown.hand ? `<div class="key"><b class="y">맞았어요</b><b class="h">끝소리가 달라요</b><b class="n">안 들렸어요</b></div><p class="heard">이렇게 들렸어요: <span lang="en">${esc(shown.heard)}</span></p>` : ''}</div>
 <div class="acts">${acts}</div>
@@ -301,7 +323,7 @@ const rows = r => `<ul class="rows">${r.cards.map(c => `<li><span class="e" lang
 function drawEnd() {
   const r = mem.rounds.find(x => x.id === mem.last), win = r.avg >= PASS;
   app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header>
-<main class="end">${bird(win ? 'happy' : 'idle')}<div><p class="jua" style="font-size:24px">평균</p><div class="num">${+r.avg}<small>점</small></div></div>
+<main class="end">${cat(win ? 'happy' : 'idle')}<div><p class="jua" style="font-size:24px">평균</p><div class="num">${+r.avg}<small>점</small></div></div>
 ${win ? `<div class="ticket"><p>보상을 받았어요</p><b>${esc(r.reward)}</b></div>` : `<h2>${PASS}점까지 ${PASS - r.avg}점 남았어요. 한 번 더 해 볼까요?</h2>`}
 <div class="acts" style="min-height:0">${win ? '' : '<button id="retry" class="fill" data-do="retry">같은 카드 다시 읽기</button>'}<button id="fresh" class="${win ? 'fill' : 'line'}" data-do="fresh">새 카드 읽기</button></div>
 ${rows(r)}</main>`;
