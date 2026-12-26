@@ -71,7 +71,21 @@ const micIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 // ── 문장 들려주기 ──
 let tts = null;
 window.claude?.use('tts').then(t => { tts = t; fillVoices(); }, () => {});
-function hush() { try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} }
+// 기본 문장은 미리 녹음해 둔 파일(voice/)로 들려준다. at은 녹음할 때의 속도다.
+const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const TAPE = { 'rec:f': '자연스러운 여자 목소리', 'rec:m': '자연스러운 남자 목소리' }, taped = {};
+for (const [k, at] of [['g1', .7], ['g6', .9]]) for (const c of listOf(window.DEFAULTS[k].text)) taped[slug(c.s)] = at;
+const player = new Audio();
+let turn = 0; // 멈추거나 다른 문장을 누르면 앞선 재생의 오류는 무시한다
+function tape(text, rate, voice) {
+  const name = slug(text), my = ++turn;
+  const other = () => { if (my === turn) speak(text, rate, ''); }; // 녹음을 못 틀면 기기 목소리로
+  player.src = `voice/${voice.slice(4)}/${name}.mp3`;
+  player.preservesPitch = player.webkitPreservesPitch = true;
+  player.defaultPlaybackRate = player.playbackRate = rate / taped[name];
+  player.play().catch(other);
+}
+function hush() { turn++; player.pause(); try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} }
 const SLOW = .4, FAST = 1.2;
 const rateOf = (d, k) => Math.min(FAST, Math.max(SLOW, +d?.rate || window.DEFAULTS[k].rate));
 // 고를 수 있는 목소리: Claude 페이지에서는 Claude 음성, 그 밖에서는 기기에 들어 있는 영어 음성
@@ -82,7 +96,7 @@ function deviceVoices() {
   try { return speechSynthesis.getVoices().filter(v => /^en([-_]|$)/i.test(v.lang) && !JOKE.test(v.name)); } catch { return []; }
 }
 function voices() {
-  if (tts) return Object.entries(CLAUDE).map(([id, name]) => ({ id: 'claude:' + id, name }));
+  if (tts) return Object.entries(CLAUDE).map(([id, name]) => ({ id: 'claude:' + id, name: `Claude의 ${name}` }));
   const order = v => { const i = Object.keys(PLACE).indexOf(v.at); return i < 0 ? 99 : i; }, seen = {};
   return deviceVoices().map(v => ({ id: v.voiceURI, at: v.lang.slice(3, 5).toUpperCase(), name: v.name.replace(/\s*\(.*$/, '') }))
     .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
@@ -90,12 +104,12 @@ function voices() {
 }
 function fillVoices() { // 음성 목록은 늦게 오기도 해서, 오면 선택 칸만 다시 채운다
   if (mem.view !== 'parent') return;
-  const all = voices();
+  const all = [...Object.entries(TAPE).map(([id, name]) => ({ id, name })), { id: 'device', name: '기기 기본 목소리' }, ...voices()];
   for (const k of ['g1', 'g6']) {
     const el = $(`#${k}-voice`), now = (mem.draft?.[k] || kidOf(k)).voice || '';
     if (!el) continue;
-    el.innerHTML = '<option value="">기본 목소리</option>' + all.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
-    el.value = all.some(v => v.id === now) ? now : '';
+    el.innerHTML = all.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+    el.value = all.some(v => v.id === now) ? now : 'rec:f';
   }
 }
 try { speechSynthesis.addEventListener('voiceschanged', fillVoices); } catch {}
@@ -108,7 +122,13 @@ function browserVoice(text, rate, voice) {
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch { tip = '지금은 소리를 들려줄 수 없어요. 문장을 보고 읽어 보세요.'; draw(); }
 }
-function listen(text, rate, voice = '') {
+function listen(text, rate, voice) {
+  voice ||= 'rec:f';
+  hush();
+  if (TAPE[voice] && taped[slug(text)]) tape(text, rate, voice);
+  else speak(text, rate, TAPE[voice] || voice === 'device' ? '' : voice);
+}
+function speak(text, rate, voice) {
   if (!tts) return browserVoice(text, rate, voice);
   // Claude 음성은 0.7이 가장 느린 속도다
   const own = voice.startsWith('claude:') && CLAUDE[voice.slice(7)] ? { voice: voice.slice(7) } : {};
@@ -275,11 +295,12 @@ ${win ? `<div class="ticket"><p>보상을 받았어요</p><b>${esc(r.reward)}</b
 ${rows(r)}</main>`;
 }
 const GUIDE = `<section class="guide"><h2>목소리 바꾸기 설명서</h2>
+<p>“자연스러운” 여자·남자 목소리는 처음부터 들어 있는 문장 40개에 쓰여요. 직접 추가하거나 고친 문장은 기기 목소리로 읽어요.</p>
 <div class="set"><div class="rec"><h3>아이폰, 아이패드</h3><ol>
-<li>위의 “들어 보기 목소리”에서 하나를 골라요.</li><li>“미리 들어 보기”로 듣고, 속도도 함께 맞춰요.</li><li>마음에 들면 “저장하기”를 눌러요.</li></ol>
+<li>위의 “들어 보기 목소리”에서 하나를 골라요. “자연스러운” 목소리부터 들어 보세요.</li><li>“미리 들어 보기”로 듣고, 속도도 함께 맞춰요.</li><li>마음에 들면 “저장하기”를 눌러요.</li></ol>
 <p>아이폰 설정에서 따로 내려받은 영어 음성은 Safari 페이지에 나오지 않아요. 내려받은 뒤 원래 있던 목소리가 목록에서 사라질 수도 있어서 권하지 않아요.</p></div>
-<div class="rec"><h3>안드로이드</h3><ol>
-<li>기기 설정에서 “접근성”, “텍스트 음성 변환 출력”을 차례로 열어요.</li><li>기본 엔진으로 Google 음성을 골라요.</li><li>“음성 데이터 설치”에서 영어(미국)를 내려받고, 여러 목소리가 있으면 하나를 골라요.</li><li>크롬에서 이 페이지를 다시 열고, 위의 “들어 보기 목소리”를 “기본 목소리”로 둔 채 “미리 들어 보기”를 눌러요.</li></ol>
+<div class="rec"><h3>안드로이드</h3><p>“자연스러운” 목소리는 안드로이드에서도 바로 쓸 수 있어요. 직접 추가한 문장의 목소리까지 바꾸고 싶을 때만 아래처럼 해 주세요.</p><ol>
+<li>기기 설정에서 “접근성”, “텍스트 음성 변환 출력”을 차례로 열어요.</li><li>기본 엔진으로 Google 음성을 골라요.</li><li>“음성 데이터 설치”에서 영어(미국)를 내려받고, 여러 목소리가 있으면 하나를 골라요.</li><li>크롬에서 이 페이지를 다시 열고, 위의 “들어 보기 목소리”에서 “기기 기본 목소리”를 고른 뒤 “미리 들어 보기”를 눌러요.</li></ol>
 <p>메뉴 이름과 위치는 기기마다 달라요. 안 보이면 설정 검색창에서 “텍스트 음성 변환”이나 “글자 읽어주기”를 찾아 보세요.</p></div></div></section>`;
 const pct = r => `보통의 ${Math.round(r * 100)}%`;
 function drawParent() {
