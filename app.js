@@ -290,7 +290,7 @@ function draw() {
 function drawHome() {
   const b = (k, c) => `<button id="go-${k}" data-do="kid" data-kid="${k}" style="background:${c}">${esc(kidOf(k).name)}<small>${mem.open[k] ? `이어서 하기 (${mem.open[k].i + 1}번째 카드)` : `카드 ${Math.min(countOf(kidOf(k)), listOf(kidOf(k).text).length || MOST)}장 읽기`}</small></button>`;
   app.innerHTML = `<header><span></span><button class="plain" id="to-parent" data-do="parent">부모님</button></header>
-<main class="home">${cat('idle')}<h1>말해보기 영어 카드</h1><p>영어 문장을 소리 내어 읽어요. 평균 ${PASS}점 이상이면 보상을 받아요.</p>
+<main class="home">${cat('idle')}<h1>솔솔이네 영어 카드</h1><p>평균 ${PASS}점 이상이면 게임할 수 있어요</p>
 <div class="kids">${b('g1', '#fff')}${b('g6', '#4fcbd6')}</div></main>`;
 }
 const arrow = (d, R) => `<button id="${d < 0 ? 'prev' : 'fwd'}" data-do="card" data-i="${R.i + d}" aria-label="${d < 0 ? '이전' : '다음'} 카드로 이동" ${R.cards[R.i + d] ? '' : 'disabled'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d < 0 ? 'M15 4l-8 8 8 8' : 'M9 4l8 8-8 8'}"/></svg></button>`;
