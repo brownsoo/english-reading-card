@@ -1,6 +1,6 @@
 // 기본 문장. "영어 | 뜻" 형식이며 부모님 화면에서 바꿀 수 있다.
 window.DEFAULTS = {
-  g1: { name: '1학년', rate: .55, reward: '칭찬 스티커 1장', text: `I like red apples. | 나는 빨간 사과를 좋아해요.
+  g1: { name: '1학년', rate: .55, text: `I like red apples. | 나는 빨간 사과를 좋아해요.
 This is my mom. | 이분은 우리 엄마예요.
 I have a big dog. | 나는 큰 개가 있어요.
 The cat is very small. | 그 고양이는 아주 작아요.
@@ -100,7 +100,7 @@ Let's make a snowman. | 눈사람을 만들자.
 My favorite color is blue. | 내가 가장 좋아하는 색은 파란색이에요.
 The door is open now. | 지금 문이 열려 있어요.
 Have a nice day, everyone! | 모두 좋은 하루 보내세요!` },
-  g6: { name: '6학년', rate: .9, reward: '칭찬 스티커 1장', text: `I usually get up at seven thirty in the morning. | 나는 보통 아침 일곱 시 반에 일어나요.
+  g6: { name: '6학년', rate: .9, text: `I usually get up at seven thirty in the morning. | 나는 보통 아침 일곱 시 반에 일어나요.
 My favorite subject is science because it is fun. | 과학은 재미있어서 내가 가장 좋아하는 과목이에요.
 What are you going to do this weekend? | 이번 주말에 무엇을 할 거예요?
 I went to the museum with my family last Saturday. | 지난 토요일에 가족과 박물관에 갔어요.

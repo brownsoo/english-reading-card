@@ -273,8 +273,8 @@ function next() {
   const R = round(), n = R.cards.length;
   for (let k = 1; k < n; k++) if (!R.cards[(R.i + k) % n].tries) return move((R.i + k) % n); // 아직 안 읽은 카드로
   shown = manual = null; tip = '';
-  const avg = Math.round(R.cards.reduce((a, c) => a + (c.best || 0), 0) / R.cards.length), k = kidOf(mem.kid);
-  const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), kid: mem.kid, avg, reward: avg >= PASS ? k.reward : '', given: false,
+  const avg = Math.round(R.cards.reduce((a, c) => a + (c.best || 0), 0) / R.cards.length);
+  const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), kid: mem.kid, avg, given: false,
     cards: R.cards.map(({ s, k, best, tries, miss, hand }) => ({ s, k, best: best || 0, tries, miss, hand: !!hand })), unsent: true };
   mem.rounds.unshift(r); mem.last = r.id; delete mem.open[mem.kid]; mem.view = 'end';
   send(r); draw(); scrollTo(0, 0);
@@ -324,7 +324,7 @@ function drawEnd() {
   const r = mem.rounds.find(x => x.id === mem.last), win = r.avg >= PASS;
   app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header>
 <main class="end">${cat(win ? 'happy' : 'idle')}<div><p class="jua" style="font-size:24px">평균</p><div class="num">${+r.avg}<small>점</small></div></div>
-${win ? `<div class="ticket"><p>보상을 받았어요</p><b>${esc(r.reward)}</b></div>` : `<h2>${PASS}점까지 ${PASS - r.avg}점 남았어요. 한 번 더 해 볼까요?</h2>`}
+${win ? `<div class="ticket"><p>참 잘했어요</p><b>게임할 수 있어요</b></div>` : `<h2>${PASS}점까지 ${PASS - r.avg}점 남았어요. 한 번 더 해 볼까요?</h2>`}
 <div class="acts" style="min-height:0">${win ? '' : '<button id="retry" class="fill" data-do="retry">같은 카드 다시 읽기</button>'}<button id="fresh" class="${win ? 'fill' : 'line'}" data-do="fresh">새 카드 읽기</button></div>
 ${rows(r)}</main>`;
 }
@@ -340,7 +340,6 @@ const pct = r => `보통의 ${Math.round(r * 100)}%`;
 function drawParent() {
   const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') };
   const f = k => `<fieldset><label>이름<input id="${k}-name" data-k="${k}" data-f="name" maxlength="12" autocomplete="off" value="${esc(d[k].name)}"></label>
-<label>평균 ${PASS}점 이상이면 받는 보상<input id="${k}-reward" data-k="${k}" data-f="reward" maxlength="40" autocomplete="off" value="${esc(d[k].reward)}"></label>
 <label>한 판에 읽을 카드 수<select id="${k}-count" data-k="${k}" data-f="count">${Array.from({ length: MOST }, (_, i) => `<option value="${i + 1}" ${countOf(d[k]) === i + 1 ? 'selected' : ''}>${i + 1}장</option>`).join('')}</select></label>
 <label>들어 보기 목소리<select id="${k}-voice" data-k="${k}" data-f="voice"></select></label>
 <div class="speed"><label for="${k}-rate">들어 보기 속도 <output id="${k}-rate-now">${pct(rateOf(d[k], k))}</output></label>
@@ -348,14 +347,14 @@ function drawParent() {
 <label>읽을 문장 (한 줄에 하나, 영어 | 뜻)<textarea id="${k}-text" data-k="${k}" data-f="text" spellcheck="false" autocapitalize="off">${esc(d[k].text)}</textarea></label></fieldset>`;
   app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header><main class="parent">
 <section><h2>읽기 기록</h2><p>점수는 음성인식이 알아들은 단어의 비율이에요. 발음이 얼마나 정확한지는 재지 않아요.</p><div id="recs"></div></section>
-<section><h2>보상과 문장</h2><div class="set">${f('g1')}${f('g6')}</div><div class="save" id="save"></div></section>
+<section><h2>카드 설정</h2><div class="set">${f('g1')}${f('g6')}</div><div class="save" id="save"></div></section>
 ${GUIDE}</main>`;
   fillVoices(); drawRecords(); drawSave();
 }
 function drawRecords() {
   const open = new Set([...document.querySelectorAll('#recs details[open]')].map(x => x.dataset.id));
   $('#recs').innerHTML = mem.rounds.slice(0, 60).map(r => `<div class="rec"><div class="top"><span><b class="jua" style="font-size:22px">${esc(kidOf(r.kid).name)} ${+r.avg}점</b><br>${esc(new Date(r.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span>
-${r.avg >= PASS ? `<button class="${r.given ? 'line' : 'fill'}" id="give-${esc(r.id)}" data-do="give" data-id="${esc(r.id)}" aria-pressed="${!!r.given}">${esc(r.reward)} ${r.given ? '줬어요' : '주기'}</button>` : ''}</div>
+${r.avg >= PASS ? `<button class="${r.given ? 'line' : 'fill'}" id="give-${esc(r.id)}" data-do="give" data-id="${esc(r.id)}" aria-pressed="${!!r.given}">${r.given ? '게임했어요' : '게임했다고 표시'}</button>` : ''}</div>
 <details data-id="${esc(r.id)}" ${open.has(r.id) ? 'open' : ''}><summary>문장별 점수</summary>${rows(r)}</details></div>`).join('') || '<p class="rec">아직 기록이 없어요. 카드를 끝까지 읽으면 여기에 쌓여요.</p>';
 }
 let saved = '';
@@ -372,7 +371,7 @@ async function save() {
   const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') }, out = {}, before = { g1: countOf(kidOf('g1')), g6: countOf(kidOf('g6')) };
   for (const k of ['g1', 'g6']) {
     if (!listOf(d[k].text).length) { saved = '문장을 한 줄 이상 적어 주세요.'; return drawSave(); }
-    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, known: d[k].known, count: countOf(d[k]), rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
+    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, known: d[k].known, count: countOf(d[k]), rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
   }
   if (db && sync === 'on') {
     try { await db.doc('settings/main').set(out); } catch { saved = '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; return drawSave(); }
