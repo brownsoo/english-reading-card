@@ -74,13 +74,14 @@ function hush() { try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); 
 function browserVoice(text) {
   try {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-US'; u.rate = mem.kid === 'g1' ? .75 : .9;
+    u.lang = 'en-US'; u.rate = mem.kid === 'g1' ? .55 : .9;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch { tip = '지금은 소리를 들려줄 수 없어요. 문장을 보고 읽어 보세요.'; draw(); }
 }
 function listen(text) {
   if (!tts) return browserVoice(text);
-  tts.speak(text, { language: 'en', rate: mem.kid === 'g1' ? .75 : .9 })
+  // Claude 음성은 0.7이 가장 느린 속도다
+  tts.speak(text, { language: 'en', rate: mem.kid === 'g1' ? .7 : .9 })
     .catch(e => { if (!['viewer_stopped', 'stopped', 'replaced', 'interrupted'].includes(e?.code)) browserVoice(text); });
 }
 
