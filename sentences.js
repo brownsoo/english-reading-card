@@ -187,7 +187,7 @@ My phone is broken, so I cannot call you. | 휴대폰이 고장 나서 전화할
 We watched the sunset from the top of the hill. | 우리는 언덕 꼭대기에서 노을을 봤어요.
 Do you know who wrote this book? | 이 책을 누가 썼는지 알아요?
 He is not only kind but also very honest. | 그 애는 친절할 뿐 아니라 아주 정직해요.
-In fall, the leaves turn red and yellow. | 가을에는 나뭇잎이 빨갛고 노랗게 변해요.
+The leaves turn red and yellow every October. | 해마다 시월이면 나뭇잎이 빨갛고 노랗게 변해요.
 I will call you as soon as I get home. | 집에 도착하자마자 전화할게요.
 Reading books helps us understand other people. | 책을 읽으면 다른 사람을 이해하는 데 도움이 돼요.
 My little brother always asks me many questions. | 내 남동생은 늘 나에게 질문을 많이 해요.
