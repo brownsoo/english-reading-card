@@ -1,0 +1,276 @@
+{
+const PASS = 80, CARDS = 2, TRIES = 3, KEY = 'malhaebogi-1';
+const $ = s => document.querySelector(s), app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const today = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+
+// ── 저장: 이 기기에 먼저 두고, db가 열리면 다른 기기와 맞춘다 ──
+let mem = { view: 'home', kid: 'g1', open: {}, rounds: [], settings: null, draft: null };
+try { mem = { ...mem, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+// 하던 카드는 아이마다 따로 두고, 날이 바뀌면 새로 시작한다.
+const round = () => mem.open[mem.kid];
+for (const k in mem.open) if (mem.open[k]?.date !== today() || mem.open[k].cards.length > CARDS) delete mem.open[k];
+if (mem.view === 'play' && !round()) mem.view = 'home';
+if (mem.view === 'end' && !mem.rounds.some(r => r.id === mem.last)) mem.view = 'home';
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...mem, rounds: mem.rounds.slice(0, 200) })); } catch {} };
+
+let db = null, sync = 'wait'; // wait | on | off
+const sending = new Set();
+const body = r => { const { unsent, ...x } = r; return x; };
+async function send(r) {
+  if (!db || sending.has(r.id)) return; // 저장 중에 온 알림 때문에 거듭 보내지 않는다
+  sending.add(r.id);
+  try {
+    let sent;
+    do { sent = JSON.stringify(body(r)); await db.doc('rounds/' + r.id).set(JSON.parse(sent)); } while (sent !== JSON.stringify(body(r)));
+    r.unsent = false;
+  } catch { r.unsent = true; }
+  sending.delete(r.id); keep();
+}
+(async () => {
+  try { db = await window.claude?.use('db') || null; } catch {}
+  if (!db) { sync = 'off'; if (mem.view === 'parent') drawParent(); return; }
+  const slow = setTimeout(() => fail(), 10000);
+  const fail = () => { sync = 'off'; if (mem.view === 'parent') drawParent(); };
+  db.collection('rounds').orderBy('at', 'desc').limit(200).onSnapshot(q => {
+    const mine = new Map(mem.rounds.map(r => [r.id, r]));
+    for (const d of q.docs) if (!mine.get(d.id)?.unsent) mine.set(d.id, { ...d.data(), id: d.id });
+    mem.rounds = [...mine.values()].sort((a, b) => b.at - a.at);
+    keep();
+    if (!q.metadata?.fromCache) mem.rounds.filter(r => r.unsent).forEach(send);
+    if (mem.view === 'parent') drawRecords();
+  }, fail);
+  db.doc('settings/main').onSnapshot(s => {
+    if (s.metadata?.fromCache && !s.exists) return;
+    if (!s.metadata?.fromCache) { sync = 'on'; clearTimeout(slow); }
+    if (s.exists) mem.settings = s.data();
+    keep();
+    if (mem.view === 'parent') { mem.draft ? drawSave() : drawParent(); }
+    if (mem.view === 'home') draw();
+  }, fail);
+})();
+
+const kidOf = k => ({ ...window.DEFAULTS[k], ...(mem.settings?.[k] || {}) });
+const listOf = text => String(text).split('\n').map(l => { const [s, k = ''] = l.split('|'); return { s: s.trim(), k: k.trim() }; })
+  .filter(c => Score.tokens(c.s).length);
+
+// ── 그림 ──
+const bird = mood => `<svg class="bird ${mood}" viewBox="0 0 200 230" aria-hidden="true">
+<path d="M10 212q90-14 180 0" stroke="#7a4a21" stroke-width="13" stroke-linecap="round" fill="none"/>
+<path d="M84 172l-26 56 24-8 10 10 26-52z" fill="#1d53c9"/><path d="M98 176l-6 54 26-54z" fill="#123a96"/>
+<path d="M58 118c0-46 26-66 52-66s50 26 50 70-24 82-54 82-48-36-48-86z" fill="#e5342b"/>
+<path d="M112 100c26 0 42 14 42 34s-14 58-42 62c-20-10-26-90 0-96z" fill="#ffe27a"/>
+<path d="M92 200v14M122 200v14" stroke="#3b2a20" stroke-width="9" stroke-linecap="round"/>
+<g class="w"><path d="M66 106c26-4 44 14 42 42-2 22-18 38-40 42-18-22-22-62-2-84z" fill="#1d53c9"/><path d="M66 106c14-2 26 2 33 11-10 8-24 11-41 9 2-8 4-14 8-20z" fill="#ffd02e"/></g>
+<g class="h"><path d="M96 14c-8-10-2-16 6-10 2-8 12-6 10 4 8-2 10 6 2 12z" fill="#e5342b"/><circle cx="112" cy="58" r="47" fill="#e5342b"/>
+<path d="M112 34c22-6 42 4 44 24s-16 30-32 26-26-42-12-50z" fill="#fff"/><circle cx="126" cy="54" r="11" fill="#241a4a"/><circle cx="130" cy="50" r="4" fill="#fff"/>
+<path d="M146 48c26-4 40 12 30 38-8-10-18-12-30-12-6-8-6-18 0-26z" fill="#3b2a20"/>${mood === 'idle' ? '' : '<path d="M146 78c10 0 18 4 20 12-10 6-20 0-20-12z" fill="#3b2a20"/>'}</g></svg>`;
+const micIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></svg>';
+
+// ── 문장 들려주기 ──
+let tts = null;
+window.claude?.use('tts').then(t => tts = t, () => {});
+function hush() { try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} }
+function browserVoice(text) {
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US'; u.rate = mem.kid === 'g1' ? .75 : .9;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch { tip = '지금은 소리를 들려줄 수 없어요. 문장을 보고 읽어 보세요.'; draw(); }
+}
+function listen(text) {
+  if (!tts) return browserVoice(text);
+  tts.speak(text, { language: 'en', rate: mem.kid === 'g1' ? .75 : .9 })
+    .catch(e => { if (!['viewer_stopped', 'stopped', 'replaced', 'interrupted'].includes(e?.code)) browserVoice(text); });
+}
+
+// ── 음성인식 ──
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let run = null, tip = '', manual = null, shown = null; // shown: 방금 채점한 결과
+function start() {
+  if (run) return;
+  hush(); tip = ''; shown = null;
+  const card = round().cards[round().i], me = run = { alts: [''], timer: 0, limit: 0, done: false };
+  const finish = error => {
+    if (me.done) return;
+    me.done = true; clearTimeout(me.timer); clearTimeout(me.limit); run = null;
+    try { rec.abort(); } catch {}
+    if (round()?.cards[round().i] !== card || mem.view !== 'play') return;
+    const said = me.alts.filter(a => a.trim());
+    if (said.length) return grade(card, said);
+    if (error === 'not-allowed' || error === 'service-not-allowed') tip = 'blocked';
+    else if (error === 'audio-capture') tip = 'blocked';
+    else if (error === 'network') tip = '인터넷 연결이 약해서 듣지 못했어요. 다시 눌러 주세요.';
+    else tip = '목소리가 안 들렸어요. 조금 더 크게 읽어 볼까요?';
+    draw();
+  };
+  const stop = me.stop = () => {
+    if (me.done || me.stopping) return;
+    me.stopping = true; clearTimeout(me.timer);
+    try { rec.stop(); } catch {}
+    me.timer = setTimeout(finish, 1800); // 끝났다는 신호가 오지 않는 기기 대비
+  };
+  me.cancel = () => { me.done = true; clearTimeout(me.timer); clearTimeout(me.limit); run = null; try { rec.abort(); } catch {} };
+  const rec = new Rec();
+  rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 3;
+  rec.onresult = e => {
+    if (me.done) return;
+    const alts = [];
+    for (let k = 0; k < 3; k++) alts.push(Array.from(e.results, r => (r[k] || r[0]).transcript).join(' '));
+    me.alts = alts;
+    if (me.stopping) return;
+    clearTimeout(me.timer);
+    const full = Score.score(card.s, alts[0]).score === 100;
+    me.timer = setTimeout(stop, full ? 700 : mem.kid === 'g1' ? 4000 : 3000);
+  };
+  rec.onerror = e => { me.error = e.error; if (e.error !== 'no-speech' && e.error !== 'aborted') finish(e.error); };
+  rec.onend = () => finish(me.error);
+  me.limit = setTimeout(stop, 25000);
+  try { rec.start(); } catch { return finish('start'); }
+  draw();
+}
+addEventListener('pagehide', () => { run?.cancel(); hush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && run) { run.cancel(); if (mem.view === 'play') draw(); } });
+
+function grade(card, said) {
+  const all = said.map(h => ({ ...Score.score(card.s, h), heard: h })).sort((a, b) => b.score - a.score);
+  settle(card, all[0]);
+}
+function settle(card, r, byHand) {
+  card.tries++;
+  if (card.best == null || r.score > card.best) {
+    card.best = r.score; card.hand = !!byHand;
+    card.miss = r.words.filter((_, i) => r.marks[i] < 1).map(w => w.replace(/[.,?!]/g, ''));
+  }
+  shown = r; manual = null; tip = '';
+  draw();
+}
+
+// ── 진행 ──
+const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function deal(kid, again) {
+  let cards = again?.slice(0, CARDS);
+  if (!cards) { // 안 읽어 본 문장, 오래전에 읽은 문장 순서로 고른다
+    const seen = {};
+    mem.rounds.filter(r => r.kid === kid).forEach(r => r.cards.forEach(c => seen[c.s] = Math.max(seen[c.s] || 0, r.at)));
+    let all = listOf(kidOf(kid).text);
+    if (!all.length) all = listOf(window.DEFAULTS[kid].text);
+    cards = mix(all).sort((a, b) => (seen[a.s] || 0) - (seen[b.s] || 0)).slice(0, CARDS);
+  }
+  mem.kid = kid; mem.view = 'play'; shown = manual = null; tip = '';
+  mem.open[kid] = { date: today(), i: 0, cards: cards.map(c => ({ s: c.s, k: c.k || '', best: null, tries: 0, miss: [] })) };
+  draw(); scrollTo(0, 0);
+}
+function next() {
+  const R = round(); shown = manual = null; tip = '';
+  if (++R.i < R.cards.length) return draw();
+  const avg = Math.round(R.cards.reduce((a, c) => a + (c.best || 0), 0) / R.cards.length), k = kidOf(mem.kid);
+  const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), kid: mem.kid, avg, reward: avg >= PASS ? k.reward : '', given: false,
+    cards: R.cards.map(({ s, k, best, tries, miss, hand }) => ({ s, k, best: best || 0, tries, miss, hand: !!hand })), unsent: true };
+  mem.rounds.unshift(r); mem.last = r.id; delete mem.open[mem.kid]; mem.view = 'end';
+  send(r); draw(); scrollTo(0, 0);
+}
+
+// ── 화면 ──
+const go = view => { run?.cancel(); hush(); shown = manual = null; tip = ''; mem.view = view; draw(); scrollTo(0, 0); };
+function draw() {
+  keep();
+  document.body.className = mem.view === 'home' || mem.view === 'parent' ? '' : mem.kid;
+  ({ home: drawHome, play: drawPlay, end: drawEnd, parent: drawParent })[mem.view]();
+}
+function drawHome() {
+  const b = (k, c) => `<button id="go-${k}" data-do="kid" data-kid="${k}" style="background:${c}">${esc(kidOf(k).name)}<small>${mem.open[k] ? `이어서 하기 (${mem.open[k].i + 1}번째 카드)` : `카드 ${Math.min(CARDS, listOf(kidOf(k).text).length || CARDS)}장 읽기`}</small></button>`;
+  app.innerHTML = `<header><span></span><button class="plain" id="to-parent" data-do="parent">부모님</button></header>
+<main class="home">${bird('idle')}<h1>말해보기 영어 카드</h1><p>영어 문장을 소리 내어 읽어요. 평균 ${PASS}점 이상이면 보상을 받아요.</p>
+<div class="kids">${b('g1', '#fff')}${b('g6', '#4fcbd6')}</div></main>`;
+}
+function drawPlay() {
+  const R = round(), c = R.cards[R.i], on = !!run, ok = shown && shown.score >= PASS, left = TRIES - c.tries;
+  const mood = on ? 'listen' : ok ? 'happy' : 'idle';
+  const say = on ? '듣고 있어요. 천천히 읽어요.' : manual ? '어른이 듣고, 맞게 읽은 단어를 눌러 주세요.'
+    : shown ? (ok ? (shown.score === 100 ? '와, 모든 단어가 들렸어요!' : '잘 읽었어요!') : left > 0 ? '표시된 단어를 한 번 더 읽어 볼까요?' : '끝까지 읽었어요. 다음 카드로 가요.')
+    : tip && tip !== 'blocked' ? tip : tip ? '마이크를 쓸 수 없어요.' : '빨간 버튼을 누르고 읽어요.';
+  const cls = m => m === 1 ? 'y' : m ? 'h' : 'n';
+  const en = manual ? manual.words.map((w, i) => `<button id="w${i}" data-do="word" data-i="${i}" class="${manual.marks[i] ? 'y' : ''}" aria-pressed="${!!manual.marks[i]}">${esc(w)}</button>`).join('')
+    : shown ? shown.words.map((w, i) => `<span class="${cls(shown.marks[i])}">${esc(w)}</span>`).join('')
+    : c.s.split(/\s+/).map(w => `<span>${esc(w)}</span>`).join('');
+  const nextBtn = `<button id="next" class="${ok || left <= 0 ? 'fill' : 'line'}" data-do="next">${R.i + 1 < R.cards.length ? '다음 카드' : '결과 보기'}</button>`;
+  const hear = '<button id="hear" class="line" data-do="hear">들어 보기</button>';
+  const mic = Rec ? `<button id="mic" class="mic" data-do="mic" aria-label="읽기 시작">${micIcon}</button>` : '';
+  const acts = on ? '<button id="stop" class="mic on" data-do="stop">다 읽었어요</button>'
+    : manual ? '<button id="hand-ok" class="fill" data-do="hand-ok">채점하기</button><button class="line" id="hand-no" data-do="hand-no">취소</button>'
+    : shown ? (left > 0 && shown.score < 100 ? `${hear}<button id="again" class="${ok ? 'line' : 'fill'}" data-do="again">다시 읽기 (${left}번 남음)</button>` : '') + nextBtn
+    : left <= 0 ? nextBtn
+    : hear + mic + (tip === 'blocked' || !Rec ? '<button id="hand" class="line" data-do="hand">어른이 채점하기</button>' : '') + (c.tries ? nextBtn : '');
+  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><div class="dots" role="img" aria-label="${R.cards.length}장 중 ${R.i + 1}번째">${R.cards.map((x, i) => `<i class="${x.best >= PASS && x.best != null ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i>`).join('')}</div></header>
+<main class="play"><div class="stage">${bird(mood)}<p class="say" role="status">${esc(say)}</p></div>
+<div class="card">${shown ? `<div class="num">${shown.score}<small>점</small></div>` : ''}<h1 class="en" lang="en">${en}</h1><p class="ko">${esc(c.k)}</p>
+${shown && !shown.hand ? `<div class="key"><b class="y">맞았어요</b><b class="h">끝소리가 달라요</b><b class="n">안 들렸어요</b></div><p class="heard">이렇게 들렸어요: <span lang="en">${esc(shown.heard)}</span></p>` : ''}</div>
+<div class="acts">${acts}</div>
+${tip === 'blocked' || !Rec ? `<p class="note">방금 마이크를 허용했다면 빨간 버튼을 한 번 더 눌러 주세요. Claude 앱 안에서는 마이크가 열리지 않으니 Safari에서 이 페이지를 열어 주세요. 그래도 안 되면 아이폰 설정에서 Safari의 마이크와 받아쓰기를 확인해 주세요.</p>` : ''}</main>`;
+}
+const rows = r => `<ul class="rows">${r.cards.map(c => `<li><span class="e" lang="en">${esc(c.s)}</span><span class="s">${+c.best}점</span>${c.miss?.length || c.hand ? `<small>${c.miss?.length ? '더 연습할 단어: ' + esc(c.miss.join(', ')) : ''}${c.hand ? ' (어른이 채점)' : ''}</small>` : ''}</li>`).join('')}</ul>`;
+function drawEnd() {
+  const r = mem.rounds.find(x => x.id === mem.last), win = r.avg >= PASS;
+  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header>
+<main class="end">${bird(win ? 'happy' : 'idle')}<div><p class="jua" style="font-size:24px">평균</p><div class="num">${+r.avg}<small>점</small></div></div>
+${win ? `<div class="ticket"><p>보상을 받았어요</p><b>${esc(r.reward)}</b></div>` : `<h2>${PASS}점까지 ${PASS - r.avg}점 남았어요. 한 번 더 해 볼까요?</h2>`}
+<div class="acts" style="min-height:0">${win ? '' : '<button id="retry" class="fill" data-do="retry">같은 카드 다시 읽기</button>'}<button id="fresh" class="${win ? 'fill' : 'line'}" data-do="fresh">새 카드 읽기</button></div>
+${rows(r)}</main>`;
+}
+function drawParent() {
+  const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') };
+  const f = k => `<fieldset><label>이름<input id="${k}-name" data-k="${k}" data-f="name" maxlength="12" autocomplete="off" value="${esc(d[k].name)}"></label>
+<label>평균 ${PASS}점 이상이면 받는 보상<input id="${k}-reward" data-k="${k}" data-f="reward" maxlength="40" autocomplete="off" value="${esc(d[k].reward)}"></label>
+<label>읽을 문장 (한 줄에 하나, 영어 | 뜻)<textarea id="${k}-text" data-k="${k}" data-f="text" spellcheck="false" autocapitalize="off">${esc(d[k].text)}</textarea></label></fieldset>`;
+  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header><main class="parent">
+<section><h2>읽기 기록</h2><p>점수는 음성인식이 알아들은 단어의 비율이에요. 발음이 얼마나 정확한지는 재지 않아요.</p><div id="recs"></div></section>
+<section><h2>보상과 문장</h2><div class="set">${f('g1')}${f('g6')}</div><div class="save" id="save"></div></section></main>`;
+  drawRecords(); drawSave();
+}
+function drawRecords() {
+  const open = new Set([...document.querySelectorAll('#recs details[open]')].map(x => x.dataset.id));
+  $('#recs').innerHTML = mem.rounds.slice(0, 60).map(r => `<div class="rec"><div class="top"><span><b class="jua" style="font-size:22px">${esc(kidOf(r.kid).name)} ${+r.avg}점</b><br>${esc(new Date(r.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span>
+${r.avg >= PASS ? `<button class="${r.given ? 'line' : 'fill'}" id="give-${esc(r.id)}" data-do="give" data-id="${esc(r.id)}" aria-pressed="${!!r.given}">${esc(r.reward)} ${r.given ? '줬어요' : '주기'}</button>` : ''}</div>
+<details data-id="${esc(r.id)}" ${open.has(r.id) ? 'open' : ''}><summary>문장별 점수</summary>${rows(r)}</details></div>`).join('') || '<p class="rec">아직 기록이 없어요. 카드를 끝까지 읽으면 여기에 쌓여요.</p>';
+}
+let saved = '';
+function drawSave() {
+  $('#save').innerHTML = `<button class="fill" id="save-btn" data-do="save" ${sync === 'wait' ? 'disabled' : ''}>저장하기</button><span role="status">${esc(saved || (sync === 'wait' ? '저장된 내용을 불러오는 중이에요.' : sync === 'off' ? '지금은 이 기기에만 저장돼요.' : mem.draft ? '아직 저장하지 않은 내용이 있어요.' : '아이폰과 아이패드에 함께 저장돼요.'))}</span>`;
+}
+app.addEventListener('input', e => {
+  const { k, f } = e.target.dataset; if (!k) return;
+  mem.draft ||= { g1: kidOf('g1'), g6: kidOf('g6') };
+  mem.draft[k][f] = e.target.value; saved = ''; keep(); drawSave();
+});
+async function save() {
+  const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') }, out = {};
+  for (const k of ['g1', 'g6']) {
+    if (!listOf(d[k].text).length) { saved = '문장을 한 줄 이상 적어 주세요.'; return drawSave(); }
+    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, text: d[k].text };
+  }
+  if (db && sync === 'on') {
+    try { await db.doc('settings/main').set(out); } catch { saved = '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; return drawSave(); }
+  }
+  mem.settings = out; mem.draft = null; saved = '저장했어요.'; keep();
+  if (mem.view === 'parent') { drawSave(); drawRecords(); }
+}
+app.addEventListener('click', e => {
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  const R = round(), c = R?.cards[R.i];
+  ({
+    kid() { const k = b.dataset.kid; if (mem.open[k]) { mem.kid = k; go('play'); } else deal(k); },
+    home() { go('home'); }, parent() { saved = ''; go('parent'); },
+    hear() { listen(c.s); }, mic: start, stop() { run?.stop(); }, again() { if (shown.hand || !Rec) { shown = null; manual = blank(c); draw(); } else start(); },
+    next() { hush(); next(); },
+    hand() { manual = blank(c); draw(); }, 'hand-no'() { manual = null; draw(); },
+    word() { const i = b.dataset.i; manual.marks[i] = manual.marks[i] ? 0 : 1; draw(); $('#w' + i).focus(); },
+    'hand-ok'() { settle(c, { ...manual, score: Score.total(manual.marks), hand: true }, true); },
+    retry() { deal(mem.kid, mem.rounds.find(x => x.id === mem.last).cards); }, fresh() { deal(mem.kid); },
+    give() { const r = mem.rounds.find(x => x.id === b.dataset.id); r.given = !r.given; r.unsent = true; keep(); send(r); drawRecords(); $('#give-' + r.id)?.focus(); },
+    save
+  })[b.dataset.do]();
+});
+const blank = c => { const r = Score.score(c.s, ''); return { ...r, hand: true }; };
+draw();
+}
