@@ -50,10 +50,22 @@ async function send(r) {
   }, fail);
 })();
 
-const kidOf = k => ({ ...window.DEFAULTS[k], ...(mem.settings?.[k] || {}) });
+const kidOf = k => upgrade(k, { ...window.DEFAULTS[k], known: basics(k).length, ...(mem.settings?.[k] && { known: 20, ...mem.settings[k] }) });
 const countOf = d => Math.min(MOST, Math.max(1, Math.round(+d?.count) || CARDS)); // 한 판에 읽는 카드 수
+const basics = k => listOf(window.DEFAULTS[k].text);
 const listOf = text => String(text).split('\n').map(l => { const [s, k = ''] = l.split('|'); return { s: s.trim(), k: k.trim() }; })
   .filter(c => Score.tokens(c.s).length);
+
+// 기본 문장이 늘어나면, 전에 저장한 목록 뒤에 새 문장만 덧붙인다. known은 저장할 때 있던 기본 문장 수다.
+// 기본 문장을 절반 넘게 지운 목록은 직접 고른 것으로 보고 그대로 둔다.
+function upgrade(k, d) {
+  const all = basics(k), known = d.known || 20;
+  if (known >= all.length) return d;
+  const mine = new Set(listOf(d.text).map(c => c.s)), old = all.slice(0, known);
+  const fresh = old.filter(c => mine.has(c.s)).length * 2 >= old.length ? all.slice(known).filter(c => !mine.has(c.s)) : [];
+  return { ...d, known: all.length, text: [d.text.trimEnd(), ...fresh.map(c => `${c.s} | ${c.k}`)].join('\n') };
+}
+if (mem.draft) for (const k in mem.draft) mem.draft[k] = upgrade(k, mem.draft[k]);
 
 // ── 그림 ──
 const bird = mood => `<svg class="bird ${mood}" viewBox="0 0 200 230" aria-hidden="true">
@@ -74,7 +86,7 @@ window.claude?.use('tts').then(t => { tts = t; fillVoices(); }, () => {});
 // 기본 문장은 미리 녹음해 둔 파일(voice/)로 들려준다. at은 녹음할 때의 속도다.
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const TAPE = { 'rec:f': '자연스러운 여자 목소리', 'rec:m': '자연스러운 남자 목소리' }, taped = {};
-for (const [k, at] of [['g1', .7], ['g6', .9]]) for (const c of listOf(window.DEFAULTS[k].text)) taped[slug(c.s)] = at;
+for (const [k, at] of [['g1', .7], ['g6', .9]]) for (const c of basics(k)) taped[slug(c.s)] = at;
 const player = new Audio();
 let turn = 0; // 멈추거나 다른 문장을 누르면 앞선 재생의 오류는 무시한다
 function tape(text, rate, voice) {
@@ -295,7 +307,7 @@ ${win ? `<div class="ticket"><p>보상을 받았어요</p><b>${esc(r.reward)}</b
 ${rows(r)}</main>`;
 }
 const GUIDE = `<section class="guide"><h2>목소리 바꾸기 설명서</h2>
-<p>“자연스러운” 여자·남자 목소리는 처음부터 들어 있는 문장 40개에 쓰여요. 직접 추가하거나 고친 문장은 기기 목소리로 읽어요.</p>
+<p>“자연스러운” 여자·남자 목소리는 처음부터 들어 있는 문장 ${basics('g1').length + basics('g6').length}개에 쓰여요. 직접 추가하거나 고친 문장은 기기 목소리로 읽어요.</p>
 <div class="set"><div class="rec"><h3>아이폰, 아이패드</h3><ol>
 <li>위의 “들어 보기 목소리”에서 하나를 골라요. “자연스러운” 목소리부터 들어 보세요.</li><li>“미리 들어 보기”로 듣고, 속도도 함께 맞춰요.</li><li>마음에 들면 “저장하기”를 눌러요.</li></ol>
 <p>아이폰 설정에서 따로 내려받은 영어 음성은 Safari 페이지에 나오지 않아요. 내려받은 뒤 원래 있던 목소리가 목록에서 사라질 수도 있어서 권하지 않아요.</p></div>
@@ -338,7 +350,7 @@ async function save() {
   const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') }, out = {}, before = { g1: countOf(kidOf('g1')), g6: countOf(kidOf('g6')) };
   for (const k of ['g1', 'g6']) {
     if (!listOf(d[k].text).length) { saved = '문장을 한 줄 이상 적어 주세요.'; return drawSave(); }
-    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, count: countOf(d[k]), rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
+    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, known: d[k].known, count: countOf(d[k]), rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
   }
   if (db && sync === 'on') {
     try { await db.doc('settings/main').set(out); } catch { saved = '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; return drawSave(); }
