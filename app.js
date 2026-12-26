@@ -69,22 +69,50 @@ const micIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 
 // ── 문장 들려주기 ──
 let tts = null;
-window.claude?.use('tts').then(t => tts = t, () => {});
+window.claude?.use('tts').then(t => { tts = t; fillVoices(); }, () => {});
 function hush() { try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} }
 const SLOW = .4, FAST = 1.2;
 const rateOf = (d, k) => Math.min(FAST, Math.max(SLOW, +d?.rate || window.DEFAULTS[k].rate));
-function browserVoice(text, rate) {
+// 고를 수 있는 목소리: Claude 페이지에서는 Claude 음성, 그 밖에서는 기기에 들어 있는 영어 음성
+const CLAUDE = { buttery: '부드러운 목소리', airy: '가벼운 목소리', glassy: '맑은 목소리', rounded: '둥근 목소리' };
+const PLACE = { US: '미국', GB: '영국', AU: '호주', IN: '인도', IE: '아일랜드', ZA: '남아프리카', CA: '캐나다', NZ: '뉴질랜드' };
+const JOKE = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|deranged|hysterical|pipe organ|junior|ralph|fred|kathy)\b/i; // 장난용·기계음은 뺀다
+function deviceVoices() {
+  try { return speechSynthesis.getVoices().filter(v => /^en([-_]|$)/i.test(v.lang) && !JOKE.test(v.name)); } catch { return []; }
+}
+function voices() {
+  if (tts) return Object.entries(CLAUDE).map(([id, name]) => ({ id: 'claude:' + id, name }));
+  const order = v => { const i = Object.keys(PLACE).indexOf(v.at); return i < 0 ? 99 : i; }, seen = {};
+  return deviceVoices().map(v => ({ id: v.voiceURI, at: v.lang.slice(3, 5).toUpperCase(), name: v.name.replace(/\s*\(.*$/, '') }))
+    .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
+    .map(v => { const name = `${v.name}${PLACE[v.at] ? ` (${PLACE[v.at]})` : ''}`, n = seen[name] = (seen[name] || 0) + 1; return { id: v.id, name: n > 1 ? `${name} ${n}` : name }; });
+}
+function fillVoices() { // 음성 목록은 늦게 오기도 해서, 오면 선택 칸만 다시 채운다
+  if (mem.view !== 'parent') return;
+  const all = voices();
+  for (const k of ['g1', 'g6']) {
+    const el = $(`#${k}-voice`), now = (mem.draft?.[k] || kidOf(k)).voice || '';
+    if (!el) continue;
+    el.innerHTML = '<option value="">기본 목소리</option>' + all.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+    el.value = all.some(v => v.id === now) ? now : '';
+  }
+}
+try { speechSynthesis.addEventListener('voiceschanged', fillVoices); } catch {}
+function browserVoice(text, rate, voice) {
   try {
     const u = new SpeechSynthesisUtterance(text);
+    const v = voice && deviceVoices().find(x => x.voiceURI === voice);
     u.lang = 'en-US'; u.rate = rate;
+    if (v) { u.voice = v; u.lang = v.lang.replace('_', '-'); }
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch { tip = '지금은 소리를 들려줄 수 없어요. 문장을 보고 읽어 보세요.'; draw(); }
 }
-function listen(text, rate) {
-  if (!tts) return browserVoice(text, rate);
+function listen(text, rate, voice = '') {
+  if (!tts) return browserVoice(text, rate, voice);
   // Claude 음성은 0.7이 가장 느린 속도다
-  tts.speak(text, { language: 'en', rate: Math.max(.7, rate) })
-    .catch(e => { if (!['viewer_stopped', 'stopped', 'replaced', 'interrupted'].includes(e?.code)) browserVoice(text, rate); });
+  const own = voice.startsWith('claude:') && CLAUDE[voice.slice(7)] ? { voice: voice.slice(7) } : {};
+  tts.speak(text, { ...own, language: 'en', rate: Math.max(.7, rate) })
+    .catch(e => { if (!['viewer_stopped', 'stopped', 'replaced', 'interrupted'].includes(e?.code)) browserVoice(text, rate, voice); });
 }
 
 // ── 음성인식 ──
@@ -235,13 +263,14 @@ function drawParent() {
   const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') };
   const f = k => `<fieldset><label>이름<input id="${k}-name" data-k="${k}" data-f="name" maxlength="12" autocomplete="off" value="${esc(d[k].name)}"></label>
 <label>평균 ${PASS}점 이상이면 받는 보상<input id="${k}-reward" data-k="${k}" data-f="reward" maxlength="40" autocomplete="off" value="${esc(d[k].reward)}"></label>
+<label>들어 보기 목소리<select id="${k}-voice" data-k="${k}" data-f="voice"></select></label>
 <div class="speed"><label for="${k}-rate">들어 보기 속도 <output id="${k}-rate-now">${pct(rateOf(d[k], k))}</output></label>
-<input type="range" id="${k}-rate" data-k="${k}" data-f="rate" min="${SLOW * 100}" max="${FAST * 100}" step="5" value="${Math.round(rateOf(d[k], k) * 100)}" aria-valuetext="${pct(rateOf(d[k], k))}"><div class="ends"><span>느리게</span><button type="button" class="line" id="${k}-sample" data-do="sample" data-kid="${k}">이 속도로 들어 보기</button><span>빠르게</span></div></div>
+<input type="range" id="${k}-rate" data-k="${k}" data-f="rate" min="${SLOW * 100}" max="${FAST * 100}" step="5" value="${Math.round(rateOf(d[k], k) * 100)}" aria-valuetext="${pct(rateOf(d[k], k))}"><div class="ends"><span>느리게</span><button type="button" class="line" id="${k}-sample" data-do="sample" data-kid="${k}">미리 들어 보기</button><span>빠르게</span></div></div>
 <label>읽을 문장 (한 줄에 하나, 영어 | 뜻)<textarea id="${k}-text" data-k="${k}" data-f="text" spellcheck="false" autocapitalize="off">${esc(d[k].text)}</textarea></label></fieldset>`;
   app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header><main class="parent">
 <section><h2>읽기 기록</h2><p>점수는 음성인식이 알아들은 단어의 비율이에요. 발음이 얼마나 정확한지는 재지 않아요.</p><div id="recs"></div></section>
 <section><h2>보상과 문장</h2><div class="set">${f('g1')}${f('g6')}</div><div class="save" id="save"></div></section></main>`;
-  drawRecords(); drawSave();
+  fillVoices(); drawRecords(); drawSave();
 }
 function drawRecords() {
   const open = new Set([...document.querySelectorAll('#recs details[open]')].map(x => x.dataset.id));
@@ -263,7 +292,7 @@ async function save() {
   const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') }, out = {};
   for (const k of ['g1', 'g6']) {
     if (!listOf(d[k].text).length) { saved = '문장을 한 줄 이상 적어 주세요.'; return drawSave(); }
-    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, rate: rateOf(d[k], k), text: d[k].text };
+    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
   }
   if (db && sync === 'on') {
     try { await db.doc('settings/main').set(out); } catch { saved = '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; return drawSave(); }
@@ -277,7 +306,7 @@ app.addEventListener('click', e => {
   ({
     kid() { const k = b.dataset.kid; if (mem.open[k]) { mem.kid = k; go('play'); } else deal(k); },
     home() { go('home'); }, parent() { saved = ''; go('parent'); },
-    hear() { listen(c.s, rateOf(kidOf(mem.kid), mem.kid)); }, sample() { const k = b.dataset.kid, d = (mem.draft || {})[k] || kidOf(k); listen((listOf(d.text)[0] || listOf(window.DEFAULTS[k].text)[0]).s, rateOf(d, k)); }, mic: start, stop() { run?.stop(); }, again() { if (shown.hand || !Rec) { shown = null; manual = blank(c); draw(); } else start(); },
+    hear() { const d = kidOf(mem.kid); listen(c.s, rateOf(d, mem.kid), d.voice); }, sample() { const k = b.dataset.kid, d = (mem.draft || {})[k] || kidOf(k); listen((listOf(d.text)[0] || listOf(window.DEFAULTS[k].text)[0]).s, rateOf(d, k), d.voice); }, mic: start, stop() { run?.stop(); }, again() { if (shown.hand || !Rec) { shown = null; manual = blank(c); draw(); } else start(); },
     next() { hush(); next(); }, card() { const i = +b.dataset.i, id = b.id; move(i); const f = $('#' + id); (f?.disabled ? $('#card-' + i) : f)?.focus({ preventScroll: true }); },
     hand() { manual = blank(c); draw(); }, 'hand-no'() { manual = null; draw(); },
     word() { const i = b.dataset.i; manual.marks[i] = manual.marks[i] ? 0 : 1; draw(); $('#w' + i).focus(); },
