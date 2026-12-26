@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <title>말해보기 영어 카드</title>
-<meta name="claude:search" content="An English read-aloud flash card game for Korean elementary students, in two levels. A child hears a sentence, reads it into the microphone, sees which words were recognised and gets a word-match score out of 100. Two cards averaging 80 or more earn a reward ticket; a parent page holds records, rewards and sentences. Bright yellow and turquoise with a red parrot.">
+<meta name="claude:search" content="An English read-aloud flash card game for Korean elementary students, in two levels. A child hears a sentence, reads it into the microphone, sees which words were recognised and gets a word-match score out of 100. A round averaging 80 or more earn a reward ticket; a parent page holds records, rewards and sentences. Bright yellow and turquoise with a red parrot.">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Jua&display=swap">
@@ -40,6 +40,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;min
 .dots{display:flex;align-items:center}.dots button{min-height:48px;min-width:44px;padding:0;display:grid;place-items:center}.dots button:disabled{opacity:.3}
 .dots [aria-current] i{outline:3px solid var(--line);outline-offset:3px}.dots i{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 3px var(--line);display:grid;place-items:center;font:15px Jua,sans-serif}
 .dots i.on{background:var(--line);color:var(--bg)}.dots i.ok{background:var(--red);color:#fff;box-shadow:none}
+header:has(.many){flex-wrap:wrap}.many{width:100%;justify-content:center}.many button{flex:0 1 44px;min-width:0}.many i{width:min(30px,100%);height:auto;aspect-ratio:1;font-size:14px}.many #prev,.many #fwd{flex:none;width:40px}
 .play{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px}
 .stage{display:flex;align-items:flex-end;justify-content:center;gap:12px;margin-bottom:-22px;padding-inline:8px}
 .stage .bird{height:clamp(120px,21vh,210px);flex:none}
@@ -51,6 +52,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;min
 .en .y{border-bottom-color:var(--blue)}.en .h{border-bottom:5px dashed var(--blue)}.en .n{color:var(--redink);border-bottom:5px dotted var(--redink)}
 .en button{border-bottom-color:var(--soft)}.en button.y{border-bottom-color:var(--blue)}
 .ko{margin-top:10px;font-size:18px}
+.swap{display:inline-flex;align-items:center;gap:8px;background:var(--soft);font-size:17px;min-height:44px;padding:8px 18px;margin-top:16px}
 .key{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;font-size:15px;margin-top:14px}
 .key b{font-weight:400;padding-bottom:1px}.key .y{border-bottom:4px solid var(--blue)}.key .h{border-bottom:4px dashed var(--blue)}.key .n{border-bottom:4px dotted var(--redink);color:var(--redink)}
 .num{font:clamp(58px,13vw,92px)/1 Jua,sans-serif}.num small{font-size:.4em}
@@ -82,6 +84,7 @@ label{display:grid;gap:4px;font-size:15px}
 input,textarea,select{font:16px/1.5 Andika,-apple-system,"Apple SD Gothic Neo",sans-serif;color:var(--ink);background:var(--soft);border:0;border-radius:12px;padding:10px 12px;width:100%}
 select{min-height:46px;cursor:pointer}
 input[type=range]{padding:0;height:44px;background:none;accent-color:var(--red);cursor:pointer}.speed label{display:flex;justify-content:space-between;gap:8px}.speed output{font:18px Jua,sans-serif}.ends{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}.ends button{font-size:16px;min-height:44px;padding:8px 14px}
+.guide h3{font-size:21px}.guide ol{margin:10px 0;padding-left:1.4em;display:grid;gap:6px;word-break:keep-all}.guide .rec{margin:0}.guide .rec p{font-size:15px}
 textarea{min-height:260px;resize:vertical}
 .save{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:14px}
 @media(max-height:620px){.stage .bird{height:92px}.say{margin-bottom:34px;font-size:17px}.card{padding-block:18px}.mic{width:88px;height:88px}.acts{min-height:96px}}

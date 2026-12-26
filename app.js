@@ -1,5 +1,5 @@
 {
-const PASS = 80, CARDS = 2, TRIES = 3, KEY = 'malhaebogi-1';
+const PASS = 80, CARDS = 2, MOST = 10, TRIES = 3, KEY = 'malhaebogi-1';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const today = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -9,7 +9,7 @@ let mem = { view: 'home', kid: 'g1', open: {}, rounds: [], settings: null, draft
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 // 하던 카드는 아이마다 따로 두고, 날이 바뀌면 새로 시작한다.
 const round = () => mem.open[mem.kid];
-for (const k in mem.open) if (mem.open[k]?.date !== today() || mem.open[k].cards.length > CARDS) delete mem.open[k];
+for (const k in mem.open) if (mem.open[k]?.date !== today()) delete mem.open[k];
 if (mem.view === 'play' && !round()) mem.view = 'home';
 if (mem.view === 'end' && !mem.rounds.some(r => r.id === mem.last)) mem.view = 'home';
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...mem, rounds: mem.rounds.slice(0, 200) })); } catch {} };
@@ -51,6 +51,7 @@ async function send(r) {
 })();
 
 const kidOf = k => ({ ...window.DEFAULTS[k], ...(mem.settings?.[k] || {}) });
+const countOf = d => Math.min(MOST, Math.max(1, Math.round(+d?.count) || CARDS)); // 한 판에 읽는 카드 수
 const listOf = text => String(text).split('\n').map(l => { const [s, k = ''] = l.split('|'); return { s: s.trim(), k: k.trim() }; })
   .filter(c => Score.tokens(c.s).length);
 
@@ -179,15 +180,30 @@ function settle(card, r, byHand) {
 
 // ── 진행 ──
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// 안 읽어 본 문장, 오래전에 읽은 문장 순서
+function pick(kid) {
+  const seen = {};
+  mem.rounds.filter(r => r.kid === kid).forEach(r => r.cards.forEach(c => seen[c.s] = Math.max(seen[c.s] || 0, r.at)));
+  let all = listOf(kidOf(kid).text);
+  if (!all.length) all = listOf(window.DEFAULTS[kid].text);
+  return mix(all).sort((a, b) => (seen[a.s] || 0) - (seen[b.s] || 0));
+}
+// 아직 읽지 않은 카드의 문장을 바꾼다. 이번 판에서 넘긴 문장은 다 돌 때까지 다시 나오지 않는다.
+const others = R => pick(mem.kid).filter(c => !R.cards.some(x => x.s === c.s));
+function swap() {
+  const R = round(), old = R.cards[R.i];
+  if (run || old.tries) return;
+  const all = others(R);
+  if (!all.length) return;
+  R.passed = [...(R.passed || []), old.s];
+  let c = all.find(x => !R.passed.includes(x.s));
+  if (!c) { R.passed = [old.s]; c = all[0]; }
+  hush(); manual = null; tip = '';
+  R.cards[R.i] = { s: c.s, k: c.k, best: null, tries: 0, miss: [] };
+  draw();
+}
 function deal(kid, again) {
-  let cards = again?.slice(0, CARDS);
-  if (!cards) { // 안 읽어 본 문장, 오래전에 읽은 문장 순서로 고른다
-    const seen = {};
-    mem.rounds.filter(r => r.kid === kid).forEach(r => r.cards.forEach(c => seen[c.s] = Math.max(seen[c.s] || 0, r.at)));
-    let all = listOf(kidOf(kid).text);
-    if (!all.length) all = listOf(window.DEFAULTS[kid].text);
-    cards = mix(all).sort((a, b) => (seen[a.s] || 0) - (seen[b.s] || 0)).slice(0, CARDS);
-  }
+  const cards = again || pick(kid).slice(0, countOf(kidOf(kid)));
   mem.kid = kid; mem.view = 'play'; shown = manual = null; tip = '';
   mem.open[kid] = { date: today(), i: 0, cards: cards.map(c => ({ s: c.s, k: c.k || '', best: null, tries: 0, miss: [] })) };
   draw(); scrollTo(0, 0);
@@ -218,7 +234,7 @@ function draw() {
   ({ home: drawHome, play: drawPlay, end: drawEnd, parent: drawParent })[mem.view]();
 }
 function drawHome() {
-  const b = (k, c) => `<button id="go-${k}" data-do="kid" data-kid="${k}" style="background:${c}">${esc(kidOf(k).name)}<small>${mem.open[k] ? `이어서 하기 (${mem.open[k].i + 1}번째 카드)` : `카드 ${Math.min(CARDS, listOf(kidOf(k).text).length || CARDS)}장 읽기`}</small></button>`;
+  const b = (k, c) => `<button id="go-${k}" data-do="kid" data-kid="${k}" style="background:${c}">${esc(kidOf(k).name)}<small>${mem.open[k] ? `이어서 하기 (${mem.open[k].i + 1}번째 카드)` : `카드 ${Math.min(countOf(kidOf(k)), listOf(kidOf(k).text).length || MOST)}장 읽기`}</small></button>`;
   app.innerHTML = `<header><span></span><button class="plain" id="to-parent" data-do="parent">부모님</button></header>
 <main class="home">${bird('idle')}<h1>말해보기 영어 카드</h1><p>영어 문장을 소리 내어 읽어요. 평균 ${PASS}점 이상이면 보상을 받아요.</p>
 <div class="kids">${b('g1', '#fff')}${b('g6', '#4fcbd6')}</div></main>`;
@@ -242,9 +258,9 @@ function drawPlay() {
     : shown ? (left > 0 && shown.score < 100 ? `${hear}<button id="again" class="${ok ? 'line' : 'fill'}" data-do="again">다시 읽기 (${left}번 남음)</button>` : '') + nextBtn
     : left <= 0 ? nextBtn
     : hear + mic + (tip === 'blocked' || !Rec ? '<button id="hand" class="line" data-do="hand">어른이 채점하기</button>' : '') + (c.tries ? nextBtn : '');
-  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><nav class="dots" aria-label="카드 이동">${arrow(-1, R)}${R.cards.map((x, i) => `<button id="card-${i}" data-do="card" data-i="${i}" aria-label="${i + 1}번째 카드${x.tries ? `, ${x.best}점` : ''}" ${i === R.i ? 'aria-current="true"' : ''}><i class="${x.tries && x.best >= PASS ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i></button>`).join('')}${arrow(1, R)}</nav></header>
+  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><nav class="dots${R.cards.length > 3 ? ' many' : ''}" aria-label="카드 이동">${arrow(-1, R)}${R.cards.map((x, i) => `<button id="card-${i}" data-do="card" data-i="${i}" aria-label="${i + 1}번째 카드${x.tries ? `, ${x.best}점` : ''}" ${i === R.i ? 'aria-current="true"' : ''}><i class="${x.tries && x.best >= PASS ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i></button>`).join('')}${arrow(1, R)}</nav></header>
 <main class="play"><div class="stage">${bird(mood)}<p class="say" role="status">${esc(say)}</p></div>
-<div class="card">${shown ? `<div class="num">${shown.score}<small>점</small></div>` : ''}<h1 class="en" lang="en">${en}</h1><p class="ko">${esc(c.k)}</p>
+<div class="card">${shown ? `<div class="num">${shown.score}<small>점</small></div>` : ''}<h1 class="en" lang="en">${en}</h1><p class="ko">${esc(c.k)}</p>${!c.tries && !manual && others(R).length ? `<button class="swap" id="swap" data-do="swap" ${on ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h15l-4-4M20 15H5l4 4"/></svg>문장 바꾸기</button>` : ''}
 ${shown && !shown.hand ? `<div class="key"><b class="y">맞았어요</b><b class="h">끝소리가 달라요</b><b class="n">안 들렸어요</b></div><p class="heard">이렇게 들렸어요: <span lang="en">${esc(shown.heard)}</span></p>` : ''}</div>
 <div class="acts">${acts}</div>
 ${tip === 'blocked' || !Rec ? `<p class="note">방금 마이크를 허용했다면 빨간 버튼을 한 번 더 눌러 주세요. Claude 앱 안에서는 마이크가 열리지 않으니 Safari에서 이 페이지를 열어 주세요. 그래도 안 되면 아이폰 설정에서 Safari의 마이크와 받아쓰기를 확인해 주세요.</p>` : ''}</main>`;
@@ -258,18 +274,27 @@ ${win ? `<div class="ticket"><p>보상을 받았어요</p><b>${esc(r.reward)}</b
 <div class="acts" style="min-height:0">${win ? '' : '<button id="retry" class="fill" data-do="retry">같은 카드 다시 읽기</button>'}<button id="fresh" class="${win ? 'fill' : 'line'}" data-do="fresh">새 카드 읽기</button></div>
 ${rows(r)}</main>`;
 }
+const GUIDE = `<section class="guide"><h2>목소리 바꾸기 설명서</h2>
+<div class="set"><div class="rec"><h3>아이폰, 아이패드</h3><ol>
+<li>위의 “들어 보기 목소리”에서 하나를 골라요.</li><li>“미리 들어 보기”로 듣고, 속도도 함께 맞춰요.</li><li>마음에 들면 “저장하기”를 눌러요.</li></ol>
+<p>아이폰 설정에서 따로 내려받은 영어 음성은 Safari 페이지에 나오지 않아요. 내려받은 뒤 원래 있던 목소리가 목록에서 사라질 수도 있어서 권하지 않아요.</p></div>
+<div class="rec"><h3>안드로이드</h3><ol>
+<li>기기 설정에서 “접근성”, “텍스트 음성 변환 출력”을 차례로 열어요.</li><li>기본 엔진으로 Google 음성을 골라요.</li><li>“음성 데이터 설치”에서 영어(미국)를 내려받고, 여러 목소리가 있으면 하나를 골라요.</li><li>크롬에서 이 페이지를 다시 열고, 위의 “들어 보기 목소리”를 “기본 목소리”로 둔 채 “미리 들어 보기”를 눌러요.</li></ol>
+<p>메뉴 이름과 위치는 기기마다 달라요. 안 보이면 설정 검색창에서 “텍스트 음성 변환”이나 “글자 읽어주기”를 찾아 보세요.</p></div></div></section>`;
 const pct = r => `보통의 ${Math.round(r * 100)}%`;
 function drawParent() {
   const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') };
   const f = k => `<fieldset><label>이름<input id="${k}-name" data-k="${k}" data-f="name" maxlength="12" autocomplete="off" value="${esc(d[k].name)}"></label>
 <label>평균 ${PASS}점 이상이면 받는 보상<input id="${k}-reward" data-k="${k}" data-f="reward" maxlength="40" autocomplete="off" value="${esc(d[k].reward)}"></label>
+<label>한 판에 읽을 카드 수<select id="${k}-count" data-k="${k}" data-f="count">${Array.from({ length: MOST }, (_, i) => `<option value="${i + 1}" ${countOf(d[k]) === i + 1 ? 'selected' : ''}>${i + 1}장</option>`).join('')}</select></label>
 <label>들어 보기 목소리<select id="${k}-voice" data-k="${k}" data-f="voice"></select></label>
 <div class="speed"><label for="${k}-rate">들어 보기 속도 <output id="${k}-rate-now">${pct(rateOf(d[k], k))}</output></label>
 <input type="range" id="${k}-rate" data-k="${k}" data-f="rate" min="${SLOW * 100}" max="${FAST * 100}" step="5" value="${Math.round(rateOf(d[k], k) * 100)}" aria-valuetext="${pct(rateOf(d[k], k))}"><div class="ends"><span>느리게</span><button type="button" class="line" id="${k}-sample" data-do="sample" data-kid="${k}">미리 들어 보기</button><span>빠르게</span></div></div>
 <label>읽을 문장 (한 줄에 하나, 영어 | 뜻)<textarea id="${k}-text" data-k="${k}" data-f="text" spellcheck="false" autocapitalize="off">${esc(d[k].text)}</textarea></label></fieldset>`;
   app.innerHTML = `<header><button class="plain" id="quit" data-do="home">처음으로</button></header><main class="parent">
 <section><h2>읽기 기록</h2><p>점수는 음성인식이 알아들은 단어의 비율이에요. 발음이 얼마나 정확한지는 재지 않아요.</p><div id="recs"></div></section>
-<section><h2>보상과 문장</h2><div class="set">${f('g1')}${f('g6')}</div><div class="save" id="save"></div></section></main>`;
+<section><h2>보상과 문장</h2><div class="set">${f('g1')}${f('g6')}</div><div class="save" id="save"></div></section>
+${GUIDE}</main>`;
   fillVoices(); drawRecords(); drawSave();
 }
 function drawRecords() {
@@ -289,14 +314,15 @@ app.addEventListener('input', e => {
   if (f === 'rate') { const t = pct(mem.draft[k].rate); $(`#${k}-rate-now`).textContent = t; e.target.setAttribute('aria-valuetext', t); } saved = ''; keep(); drawSave();
 });
 async function save() {
-  const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') }, out = {};
+  const d = mem.draft || { g1: kidOf('g1'), g6: kidOf('g6') }, out = {}, before = { g1: countOf(kidOf('g1')), g6: countOf(kidOf('g6')) };
   for (const k of ['g1', 'g6']) {
     if (!listOf(d[k].text).length) { saved = '문장을 한 줄 이상 적어 주세요.'; return drawSave(); }
-    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
+    out[k] = { name: d[k].name.trim() || window.DEFAULTS[k].name, reward: d[k].reward.trim() || window.DEFAULTS[k].reward, count: countOf(d[k]), rate: rateOf(d[k], k), voice: d[k].voice || '', text: d[k].text };
   }
   if (db && sync === 'on') {
     try { await db.doc('settings/main').set(out); } catch { saved = '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; return drawSave(); }
   }
+  for (const k in out) if (before[k] !== out[k].count) delete mem.open[k]; // 카드 수가 바뀌면 하던 판 대신 새 판으로
   mem.settings = out; mem.draft = null; saved = '저장했어요.'; keep();
   if (mem.view === 'parent') { drawSave(); drawRecords(); }
 }
@@ -307,7 +333,7 @@ app.addEventListener('click', e => {
     kid() { const k = b.dataset.kid; if (mem.open[k]) { mem.kid = k; go('play'); } else deal(k); },
     home() { go('home'); }, parent() { saved = ''; go('parent'); },
     hear() { const d = kidOf(mem.kid); listen(c.s, rateOf(d, mem.kid), d.voice); }, sample() { const k = b.dataset.kid, d = (mem.draft || {})[k] || kidOf(k); listen((listOf(d.text)[0] || listOf(window.DEFAULTS[k].text)[0]).s, rateOf(d, k), d.voice); }, mic: start, stop() { run?.stop(); }, again() { if (shown.hand || !Rec) { shown = null; manual = blank(c); draw(); } else start(); },
-    next() { hush(); next(); }, card() { const i = +b.dataset.i, id = b.id; move(i); const f = $('#' + id); (f?.disabled ? $('#card-' + i) : f)?.focus({ preventScroll: true }); },
+    swap() { swap(); $('#swap')?.focus({ preventScroll: true }); }, next() { hush(); next(); }, card() { const i = +b.dataset.i, id = b.id; move(i); const f = $('#' + id); (f?.disabled ? $('#card-' + i) : f)?.focus({ preventScroll: true }); },
     hand() { manual = blank(c); draw(); }, 'hand-no'() { manual = null; draw(); },
     word() { const i = b.dataset.i; manual.marks[i] = manual.marks[i] ? 0 : 1; draw(); $('#w' + i).focus(); },
     'hand-ok'() { settle(c, { ...manual, score: Score.total(manual.marks), hand: true }, true); },
