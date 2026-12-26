@@ -139,7 +139,7 @@ function grade(card, said) {
 function settle(card, r, byHand) {
   card.tries++;
   if (card.best == null || r.score > card.best) {
-    card.best = r.score; card.hand = !!byHand;
+    card.best = r.score; card.hand = !!byHand; card.got = r; // 돌아왔을 때 다시 보여 줄 결과
     card.miss = r.words.filter((_, i) => r.marks[i] < 1).map(w => w.replace(/[.,?!]/g, ''));
   }
   shown = r; manual = null; tip = '';
@@ -161,9 +161,17 @@ function deal(kid, again) {
   mem.open[kid] = { date: today(), i: 0, cards: cards.map(c => ({ s: c.s, k: c.k || '', best: null, tries: 0, miss: [] })) };
   draw(); scrollTo(0, 0);
 }
+function move(i) {
+  const R = round();
+  if (!R?.cards[i]) return;
+  run?.cancel(); hush(); manual = null; tip = '';
+  R.i = i; shown = R.cards[i].got || null;
+  draw();
+}
 function next() {
-  const R = round(); shown = manual = null; tip = '';
-  if (++R.i < R.cards.length) return draw();
+  const R = round(), n = R.cards.length;
+  for (let k = 1; k < n; k++) if (!R.cards[(R.i + k) % n].tries) return move((R.i + k) % n); // 아직 안 읽은 카드로
+  shown = manual = null; tip = '';
   const avg = Math.round(R.cards.reduce((a, c) => a + (c.best || 0), 0) / R.cards.length), k = kidOf(mem.kid);
   const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), kid: mem.kid, avg, reward: avg >= PASS ? k.reward : '', given: false,
     cards: R.cards.map(({ s, k, best, tries, miss, hand }) => ({ s, k, best: best || 0, tries, miss, hand: !!hand })), unsent: true };
@@ -172,7 +180,7 @@ function next() {
 }
 
 // ── 화면 ──
-const go = view => { run?.cancel(); hush(); shown = manual = null; tip = ''; mem.view = view; draw(); scrollTo(0, 0); };
+const go = view => { run?.cancel(); hush(); shown = manual = null; tip = ''; mem.view = view; if (view === 'play') shown = round().cards[round().i].got || null; draw(); scrollTo(0, 0); };
 function draw() {
   keep();
   document.body.className = mem.view === 'home' || mem.view === 'parent' ? '' : mem.kid;
@@ -184,6 +192,7 @@ function drawHome() {
 <main class="home">${bird('idle')}<h1>말해보기 영어 카드</h1><p>영어 문장을 소리 내어 읽어요. 평균 ${PASS}점 이상이면 보상을 받아요.</p>
 <div class="kids">${b('g1', '#fff')}${b('g6', '#4fcbd6')}</div></main>`;
 }
+const arrow = (d, R) => `<button id="${d < 0 ? 'prev' : 'fwd'}" data-do="card" data-i="${R.i + d}" aria-label="${d < 0 ? '이전' : '다음'} 카드로 이동" ${R.cards[R.i + d] ? '' : 'disabled'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d < 0 ? 'M15 4l-8 8 8 8' : 'M9 4l8 8-8 8'}"/></svg></button>`;
 function drawPlay() {
   const R = round(), c = R.cards[R.i], on = !!run, ok = shown && shown.score >= PASS, left = TRIES - c.tries;
   const mood = on ? 'listen' : ok ? 'happy' : 'idle';
@@ -194,7 +203,7 @@ function drawPlay() {
   const en = manual ? manual.words.map((w, i) => `<button id="w${i}" data-do="word" data-i="${i}" class="${manual.marks[i] ? 'y' : ''}" aria-pressed="${!!manual.marks[i]}">${esc(w)}</button>`).join('')
     : shown ? shown.words.map((w, i) => `<span class="${cls(shown.marks[i])}">${esc(w)}</span>`).join('')
     : c.s.split(/\s+/).map(w => `<span>${esc(w)}</span>`).join('');
-  const nextBtn = `<button id="next" class="${ok || left <= 0 ? 'fill' : 'line'}" data-do="next">${R.i + 1 < R.cards.length ? '다음 카드' : '결과 보기'}</button>`;
+  const nextBtn = `<button id="next" class="${ok || left <= 0 ? 'fill' : 'line'}" data-do="next">${R.cards.some((x, i) => i !== R.i && !x.tries) ? '다음 카드' : '결과 보기'}</button>`;
   const hear = '<button id="hear" class="line" data-do="hear">들어 보기</button>';
   const mic = Rec ? `<button id="mic" class="mic" data-do="mic" aria-label="읽기 시작">${micIcon}</button>` : '';
   const acts = on ? '<button id="stop" class="mic on" data-do="stop">다 읽었어요</button>'
@@ -202,7 +211,7 @@ function drawPlay() {
     : shown ? (left > 0 && shown.score < 100 ? `${hear}<button id="again" class="${ok ? 'line' : 'fill'}" data-do="again">다시 읽기 (${left}번 남음)</button>` : '') + nextBtn
     : left <= 0 ? nextBtn
     : hear + mic + (tip === 'blocked' || !Rec ? '<button id="hand" class="line" data-do="hand">어른이 채점하기</button>' : '') + (c.tries ? nextBtn : '');
-  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><div class="dots" role="img" aria-label="${R.cards.length}장 중 ${R.i + 1}번째">${R.cards.map((x, i) => `<i class="${x.best >= PASS && x.best != null ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i>`).join('')}</div></header>
+  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><nav class="dots" aria-label="카드 이동">${arrow(-1, R)}${R.cards.map((x, i) => `<button id="card-${i}" data-do="card" data-i="${i}" aria-label="${i + 1}번째 카드${x.tries ? `, ${x.best}점` : ''}" ${i === R.i ? 'aria-current="true"' : ''}><i class="${x.tries && x.best >= PASS ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i></button>`).join('')}${arrow(1, R)}</nav></header>
 <main class="play"><div class="stage">${bird(mood)}<p class="say" role="status">${esc(say)}</p></div>
 <div class="card">${shown ? `<div class="num">${shown.score}<small>점</small></div>` : ''}<h1 class="en" lang="en">${en}</h1><p class="ko">${esc(c.k)}</p>
 ${shown && !shown.hand ? `<div class="key"><b class="y">맞았어요</b><b class="h">끝소리가 달라요</b><b class="n">안 들렸어요</b></div><p class="heard">이렇게 들렸어요: <span lang="en">${esc(shown.heard)}</span></p>` : ''}</div>
@@ -262,7 +271,7 @@ app.addEventListener('click', e => {
     kid() { const k = b.dataset.kid; if (mem.open[k]) { mem.kid = k; go('play'); } else deal(k); },
     home() { go('home'); }, parent() { saved = ''; go('parent'); },
     hear() { listen(c.s); }, mic: start, stop() { run?.stop(); }, again() { if (shown.hand || !Rec) { shown = null; manual = blank(c); draw(); } else start(); },
-    next() { hush(); next(); },
+    next() { hush(); next(); }, card() { const i = +b.dataset.i, id = b.id; move(i); const f = $('#' + id); (f?.disabled ? $('#card-' + i) : f)?.focus({ preventScroll: true }); },
     hand() { manual = blank(c); draw(); }, 'hand-no'() { manual = null; draw(); },
     word() { const i = b.dataset.i; manual.marks[i] = manual.marks[i] ? 0 : 1; draw(); $('#w' + i).focus(); },
     'hand-ok'() { settle(c, { ...manual, score: Score.total(manual.marks), hand: true }, true); },
@@ -271,6 +280,16 @@ app.addEventListener('click', e => {
     save
   })[b.dataset.do]();
 });
+// 카드를 옆으로 밀어서 이동. 듣는 중이나 어른이 채점하는 중에는 실수로 넘어가지 않게 한다.
+let from = null;
+app.addEventListener('touchstart', e => { from = e.touches.length === 1 && e.target.closest('.card') ? e.touches[0] : null; }, { passive: true });
+app.addEventListener('touchend', e => {
+  const a = from, z = e.changedTouches[0]; from = null;
+  if (!a || run || manual || mem.view !== 'play') return;
+  const x = z.clientX - a.clientX, y = z.clientY - a.clientY;
+  if (Math.abs(x) > 50 && Math.abs(x) > Math.abs(y) * 2) move(round().i + (x < 0 ? 1 : -1));
+});
 const blank = c => { const r = Score.score(c.s, ''); return { ...r, hand: true }; };
+if (mem.view === 'play') shown = round().cards[round().i].got || null;
 draw();
 }
