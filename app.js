@@ -119,7 +119,20 @@ function tape(text, rate, voice) {
   player.defaultPlaybackRate = player.playbackRate = rate / taped[name];
   player.play().catch(other);
 }
-function hush() { turn++; player.pause(); try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} }
+// 재생 중이 아닐 때 불필요하게 오디오·음성 세션을 건드리면 iOS Safari 마이크 시작과 충돌할 수 있다.
+function hush() {
+  turn++;
+  if (!player.paused) {
+    player.pause();
+    try { player.currentTime = 0; } catch {}
+  }
+  try { tts?.stop(); } catch {}
+  try {
+    if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) {
+      speechSynthesis.cancel();
+    }
+  } catch {}
+}
 const SLOW = .4, FAST = 1.2;
 const rateOf = (d, k) => Math.min(FAST, Math.max(SLOW, +d?.rate || window.DEFAULTS[k].rate));
 // 고를 수 있는 목소리: Claude 페이지에서는 Claude 음성, 그 밖에서는 기기에 들어 있는 영어 음성
@@ -154,7 +167,7 @@ function browserVoice(text, rate, voice) {
     u.lang = 'en-US'; u.rate = rate;
     if (v) { u.voice = v; u.lang = v.lang.replace('_', '-'); }
     speechSynthesis.cancel(); speechSynthesis.speak(u);
-  } catch { tip = '지금은 소리를 들려줄 수 없어요. 문장을 보고 읽어 보세요.'; draw(); }
+  } catch { tip = { say: '지금은 소리를 들려줄 수 없어요. 문장을 보고 읽어 보세요.', note: '', canHand: false, code: 'tts' }; draw(); }
 }
 function listen(text, rate, voice) {
   voice ||= 'rec:f';
@@ -172,10 +185,10 @@ function speak(text, rate, voice) {
 
 // ── 음성인식 ──
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let run = null, tip = '', manual = null, shown = null; // shown: 방금 채점한 결과
+let run = null, tip = null, manual = null, shown = null; // shown: 방금 채점한 결과
 function start() {
   if (run) return;
-  hush(); tip = ''; shown = null;
+  hush(); tip = null; shown = null;
   const card = round().cards[round().i], me = run = { alts: [''], timer: 0, limit: 0, done: false };
   const finish = error => {
     if (me.done) return;
@@ -184,10 +197,7 @@ function start() {
     if (round()?.cards[round().i] !== card || mem.view !== 'play') return;
     const said = me.alts.filter(a => a.trim());
     if (said.length) return grade(card, said);
-    if (error === 'not-allowed' || error === 'service-not-allowed') tip = 'blocked';
-    else if (error === 'audio-capture') tip = 'blocked';
-    else if (error === 'network') tip = '인터넷 연결이 약해서 듣지 못했어요. 다시 눌러 주세요.';
-    else tip = '목소리가 안 들렸어요. 조금 더 크게 읽어 볼까요?';
+    tip = SpeechError.describe(error, SpeechError.detectEnv());
     draw();
   };
   const stop = me.stop = () => {
@@ -228,7 +238,7 @@ function settle(card, r, byHand) {
     card.best = r.score; card.hand = !!byHand; card.got = r; // 돌아왔을 때 다시 보여 줄 결과
     card.miss = r.words.filter((_, i) => r.marks[i] < 1).map(w => w.replace(/[.,?!]/g, ''));
   }
-  shown = r; manual = null; tip = '';
+  shown = r; manual = null; tip = null;
   draw();
 }
 
@@ -252,27 +262,41 @@ function swap() {
   R.passed = [...(R.passed || []), old.s];
   let c = all.find(x => !R.passed.includes(x.s));
   if (!c) { R.passed = [old.s]; c = all[0]; }
-  hush(); manual = null; tip = '';
+  hush(); manual = null; tip = null;
   R.cards[R.i] = { s: c.s, k: c.k, best: null, tries: 0, miss: [] };
   draw();
 }
 function deal(kid, again) {
   const cards = again || pick(kid).slice(0, countOf(kidOf(kid)));
-  mem.kid = kid; mem.view = 'play'; shown = manual = null; tip = '';
+  mem.kid = kid; mem.view = 'play'; shown = manual = null; tip = null;
   mem.open[kid] = { date: today(), i: 0, cards: cards.map(c => ({ s: c.s, k: c.k || '', best: null, tries: 0, miss: [] })) };
   draw(); scrollTo(0, 0);
+}
+// 진행 중인 판을 버리고 새 카드로 1번부터 다시 시작한다.
+function restart() {
+  const R = round();
+  if (!R || run) return;
+  // 이미 읽은 카드가 있으면 아이가 실수로 눌러 점수를 날리지 않도록 확인한다.
+  if (R.cards.some(c => c.tries > 0) && !confirm('지금까지 읽은 기록을 지우고 새 카드로 처음부터 시작할까요?')) return;
+  hush();
+  const n = countOf(kidOf(mem.kid));
+  const cur = new Set(R.cards.map(c => c.s));
+  const pool = pick(mem.kid);
+  // 가능하면 방금 보던 문장을 피해 새 카드를 뽑고, 전체 문장 수가 적으면 나머지에서 채운다.
+  const fresh = [...pool.filter(c => !cur.has(c.s)), ...pool.filter(c => cur.has(c.s))].slice(0, n);
+  deal(mem.kid, fresh);
 }
 function move(i) {
   const R = round();
   if (!R?.cards[i]) return;
-  run?.cancel(); hush(); manual = null; tip = '';
+  run?.cancel(); hush(); manual = null; tip = null;
   R.i = i; shown = R.cards[i].got || null;
   draw();
 }
 function next() {
   const R = round(), n = R.cards.length;
   for (let k = 1; k < n; k++) if (!R.cards[(R.i + k) % n].tries) return move((R.i + k) % n); // 아직 안 읽은 카드로
-  shown = manual = null; tip = '';
+  shown = manual = null; tip = null;
   const avg = Math.round(R.cards.reduce((a, c) => a + (c.best || 0), 0) / R.cards.length);
   const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), kid: mem.kid, avg, given: false,
     cards: R.cards.map(({ s, k, best, tries, miss, hand }) => ({ s, k, best: best || 0, tries, miss, hand: !!hand })), unsent: true };
@@ -281,7 +305,7 @@ function next() {
 }
 
 // ── 화면 ──
-const go = view => { run?.cancel(); hush(); shown = manual = null; tip = ''; mem.view = view; if (view === 'play') shown = round().cards[round().i].got || null; draw(); scrollTo(0, 0); };
+const go = view => { run?.cancel(); hush(); shown = manual = null; tip = null; mem.view = view; if (view === 'play') shown = round().cards[round().i].got || null; draw(); scrollTo(0, 0); };
 function draw() {
   keep();
   document.body.className = mem.view === 'home' || mem.view === 'parent' ? '' : mem.kid;
@@ -296,10 +320,11 @@ function drawHome() {
 const arrow = (d, R) => `<button id="${d < 0 ? 'prev' : 'fwd'}" data-do="card" data-i="${R.i + d}" aria-label="${d < 0 ? '이전' : '다음'} 카드로 이동" ${R.cards[R.i + d] ? '' : 'disabled'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d < 0 ? 'M15 4l-8 8 8 8' : 'M9 4l8 8-8 8'}"/></svg></button>`;
 function drawPlay() {
   const R = round(), c = R.cards[R.i], on = !!run, ok = shown && shown.score >= PASS, left = TRIES - c.tries;
+  const fb = !Rec ? SpeechError.describe('unsupported', SpeechError.detectEnv()) : tip;
   const mood = on ? 'listen' : ok ? 'happy' : 'idle';
   const say = on ? '듣고 있어요. 천천히 읽어요.' : manual ? '어른이 듣고, 맞게 읽은 단어를 눌러 주세요.'
     : shown ? (ok ? (shown.score === 100 ? '와, 모든 단어가 들렸어요!' : '잘 읽었어요!') : left > 0 ? '표시된 단어를 한 번 더 읽어 볼까요?' : '끝까지 읽었어요. 다음 카드로 가요.')
-    : tip && tip !== 'blocked' ? tip : tip ? '마이크를 쓸 수 없어요.' : '빨간 버튼을 누르고 읽어요.';
+    : fb ? fb.say : '빨간 버튼을 누르고 읽어요.';
   const cls = m => m === 1 ? 'y' : m ? 'h' : 'n';
   const en = manual ? manual.words.map((w, i) => `<button id="w${i}" data-do="word" data-i="${i}" class="${manual.marks[i] ? 'y' : ''}" aria-pressed="${!!manual.marks[i]}">${esc(w)}</button>`).join('')
     : shown ? shown.words.map((w, i) => `<span class="${cls(shown.marks[i])}">${esc(w)}</span>`).join('')
@@ -311,13 +336,13 @@ function drawPlay() {
     : manual ? '<button id="hand-ok" class="fill" data-do="hand-ok">채점하기</button><button class="line" id="hand-no" data-do="hand-no">취소</button>'
     : shown ? (left > 0 && shown.score < 100 ? `${hear}<button id="again" class="${ok ? 'line' : 'fill'}" data-do="again">다시 읽기 (${left}번 남음)</button>` : '') + nextBtn
     : left <= 0 ? nextBtn
-    : hear + mic + (tip === 'blocked' || !Rec ? '<button id="hand" class="line" data-do="hand">어른이 채점하기</button>' : '') + (c.tries ? nextBtn : '');
-  app.innerHTML = `<header><button class="plain" id="quit" data-do="home">그만하기</button><nav class="dots${R.cards.length > 3 ? ' many' : ''}" aria-label="카드 이동">${arrow(-1, R)}${R.cards.map((x, i) => `<button id="card-${i}" data-do="card" data-i="${i}" aria-label="${i + 1}번째 카드${x.tries ? `, ${x.best}점` : ''}" ${i === R.i ? 'aria-current="true"' : ''}><i class="${x.tries && x.best >= PASS ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i></button>`).join('')}${arrow(1, R)}</nav></header>
+    : hear + mic + (fb?.canHand ? '<button id="hand" class="line" data-do="hand">어른이 채점하기</button>' : '') + (c.tries ? nextBtn : '');
+  app.innerHTML = `<header class="play-head"><button class="plain" id="quit" data-do="home">그만하기</button><nav class="dots${R.cards.length > 3 ? ' many' : ''}" aria-label="카드 이동">${arrow(-1, R)}${R.cards.map((x, i) => `<button id="card-${i}" data-do="card" data-i="${i}" aria-label="${i + 1}번째 카드${x.tries ? `, ${x.best}점` : ''}" ${i === R.i ? 'aria-current="true"' : ''}><i class="${x.tries && x.best >= PASS ? 'ok' : i === R.i ? 'on' : ''}">${i + 1}</i></button>`).join('')}${arrow(1, R)}</nav><button class="plain" id="restart" data-do="restart" ${on ? 'disabled' : ''}>처음부터</button></header>
 <main class="play"><div class="stage">${cat(mood)}<p class="say" role="status">${esc(say)}</p></div>
 <div class="card">${shown ? `<div class="num">${shown.score}<small>점</small></div>` : ''}<h1 class="en" lang="en">${en}</h1><p class="ko">${esc(c.k)}</p>${!c.tries && !manual && others(R).length ? `<button class="swap" id="swap" data-do="swap" ${on ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h15l-4-4M20 15H5l4 4"/></svg>문장 바꾸기</button>` : ''}
 ${shown && !shown.hand ? `<div class="key"><b class="y">맞았어요</b><b class="h">끝소리가 달라요</b><b class="n">안 들렸어요</b></div><p class="heard">이렇게 들렸어요: <span lang="en">${esc(shown.heard)}</span></p>` : ''}</div>
 <div class="acts">${acts}</div>
-${tip === 'blocked' || !Rec ? `<p class="note">방금 마이크를 허용했다면 빨간 버튼을 한 번 더 눌러 주세요. Claude 앱 안에서는 마이크가 열리지 않으니 Safari에서 이 페이지를 열어 주세요. 그래도 안 되면 아이폰 설정에서 Safari의 마이크와 받아쓰기를 확인해 주세요.</p>` : ''}</main>`;
+${fb?.note ? `<p class="note">${esc(fb.note)}</p>` : ''}</main>`;
 }
 const rows = r => `<ul class="rows">${r.cards.map(c => `<li><span class="e" lang="en">${esc(c.s)}</span><span class="s">${+c.best}점</span>${c.miss?.length || c.hand ? `<small>${c.miss?.length ? '더 연습할 단어: ' + esc(c.miss.join(', ')) : ''}${c.hand ? ' (어른이 채점)' : ''}</small>` : ''}</li>`).join('')}</ul>`;
 function drawEnd() {
@@ -391,7 +416,7 @@ app.addEventListener('click', e => {
     hand() { manual = blank(c); draw(); }, 'hand-no'() { manual = null; draw(); },
     word() { const i = b.dataset.i; manual.marks[i] = manual.marks[i] ? 0 : 1; draw(); $('#w' + i).focus(); },
     'hand-ok'() { settle(c, { ...manual, score: Score.total(manual.marks), hand: true }, true); },
-    retry() { deal(mem.kid, mem.rounds.find(x => x.id === mem.last).cards); }, fresh() { deal(mem.kid); },
+    retry() { deal(mem.kid, mem.rounds.find(x => x.id === mem.last).cards); }, fresh() { deal(mem.kid); }, restart,
     give() { const r = mem.rounds.find(x => x.id === b.dataset.id); r.given = !r.given; r.unsent = true; keep(); send(r); drawRecords(); $('#give-' + r.id)?.focus(); },
     save
   })[b.dataset.do]();

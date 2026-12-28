@@ -36,7 +36,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;min
 .dots{display:flex;align-items:center}.dots button{min-height:48px;min-width:44px;padding:0;display:grid;place-items:center}.dots button:disabled{opacity:.3}
 .dots [aria-current] i{outline:3px solid var(--line);outline-offset:3px}.dots i{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 3px var(--line);display:grid;place-items:center;font:15px Jua,sans-serif}
 .dots i.on{background:var(--line);color:var(--bg)}.dots i.ok{background:var(--red);color:#fff;box-shadow:none}
-header:has(.many){flex-wrap:wrap}.many{width:100%;justify-content:center}.many button{flex:0 1 44px;min-width:0}.many i{width:min(30px,100%);height:auto;aspect-ratio:1;font-size:14px}.many #prev,.many #fwd{flex:none;width:40px}
+header:has(.many){flex-wrap:wrap}.many{order:3;width:100%;justify-content:center}.many button{flex:0 1 44px;min-width:0}.many i{width:min(30px,100%);height:auto;aspect-ratio:1;font-size:14px}.many #prev,.many #fwd{flex:none;width:40px}
+@media(max-width:520px){.play-head{flex-wrap:wrap}.play-head .dots{order:3;width:100%;justify-content:center}}
 .play{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px}
 .stage{display:flex;align-items:flex-end;justify-content:center;gap:12px;margin-bottom:-22px;padding-inline:8px}
 .stage .cat{height:clamp(120px,21vh,210px);flex:none}
@@ -88,5 +89,5 @@ textarea{min-height:260px;resize:vertical}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body><div id="app"><h1>솔솔이네 영어 카드</h1></div>
-<script src="score.js"></script><script src="sentences.js"></script><script src="app.js"></script>
+<script src="score.js"></script><script src="sentences.js"></script><script src="speech-error.js"></script><script src="app.js"></script>
 </body></html>
